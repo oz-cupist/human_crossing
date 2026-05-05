@@ -11,10 +11,21 @@ generator client {
   provider = "prisma-client-js"
 }
 
+model AdminUser {
+  id        String    @id @default(cuid())
+  email     String    @unique @default("")
+  name      String    @default("")
+  password  String
+  createdAt DateTime? @default(now()) @map("createdAt")
+
+  @@map("admin_user")
+}
+
 model Player {
   id            String    @id @default(cuid())
   nickname      String    @unique @default("")
   pinHash       String    @default("")
+  bio           String    @default("")
   joinedAt      DateTime? @default(now()) @map("joinedAt")
   lastLoginAt   DateTime? @default(now()) @map("lastLoginAt")
   lastPositionX Float?    @default(0) @map("lastPositionX")
@@ -32,4 +43,59 @@ model Guestbook {
   updatedAt DateTime? @default(now()) @map("updatedAt")
 
   @@map("guestbook")
+}
+
+model Wedding {
+  id           String         @id @default(cuid())
+  groomName    String         @default("")
+  brideName    String         @default("")
+  weddingDate  DateTime?      @map("weddingDate")
+  timezone     String         @default("")
+  venue        Venue?         @relation("Venue_wedding")
+  heroImageUrl String         @default("")
+  groomMessage String         @default("")
+  brideMessage String         @default("")
+  photos       WeddingPhoto[] @relation("WeddingPhoto_wedding")
+  updatedAt    DateTime?      @default(now()) @map("updatedAt")
+
+  @@map("wedding")
+}
+
+model WeddingPhoto {
+  id        String    @id @default(cuid())
+  wedding   Wedding?  @relation("WeddingPhoto_wedding", fields: [weddingId], references: [id])
+  weddingId String?   @map("wedding")
+  url       String    @default("")
+  caption   String    @default("")
+  sortOrder Int?      @default(0) @map("sortOrder")
+  createdAt DateTime? @default(now()) @map("createdAt")
+
+  @@index([weddingId])
+  @@map("wedding_photo")
+}
+
+model Venue {
+  id          String    @id @default(cuid())
+  name        String    @default("")
+  address     String    @default("")
+  lat         Float?    @map("lat")
+  lng         Float?    @map("lng")
+  parkingInfo String    @default("")
+  wedding     Wedding?  @relation("Venue_wedding", fields: [weddingId], references: [id])
+  weddingId   String?   @unique @map("wedding")
+  createdAt   DateTime? @default(now()) @map("createdAt")
+  updatedAt   DateTime? @default(now()) @map("updatedAt")
+
+  @@map("venue")
+}
+
+model Asset {
+  id           String    @id @default(cuid())
+  url          String    @unique @default("")
+  originalName String    @default("")
+  contentType  String    @default("")
+  size         Int?      @map("size")
+  createdAt    DateTime? @default(now()) @map("createdAt")
+
+  @@map("asset")
 }
