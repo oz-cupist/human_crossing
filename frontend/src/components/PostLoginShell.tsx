@@ -1,14 +1,16 @@
 import { useState } from "react";
 import styled from "styled-components";
-import { GameScreen } from "./GameScreen";
+import { InvitationScreen } from "./InvitationScreen";
 import { ThreeDWorldScreen } from "./ThreeDWorldScreen";
 
-type ActiveScreen = "lobby" | "world";
+type ActiveScreen = "invitation" | "world";
 
 const Shell = styled.div`
   width: 100%;
   height: 100%;
   position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
 `;
 
 const Switcher = styled.div`
@@ -41,7 +43,7 @@ const SwitchButton = styled.button<{ $active: boolean }>`
   cursor: pointer;
   color: ${({ $active }) => ($active ? "#ffffff" : "#35624f")};
   background: ${({ $active }) =>
-    $active ? "linear-gradient(135deg, #56b174, #2f8f66)" : "transparent"};
+    $active ? "linear-gradient(135deg, #c98e57, #a26a3a)" : "transparent"};
   transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
 
   &:hover {
@@ -50,17 +52,17 @@ const SwitchButton = styled.button<{ $active: boolean }>`
 `;
 
 export function PostLoginShell() {
-  const [activeScreen, setActiveScreen] = useState<ActiveScreen>("lobby");
+  const [activeScreen, setActiveScreen] = useState<ActiveScreen>("invitation");
 
   return (
     <Shell>
       <Switcher>
         <SwitchButton
           type="button"
-          $active={activeScreen === "lobby"}
-          onClick={() => setActiveScreen("lobby")}
+          $active={activeScreen === "invitation"}
+          onClick={() => setActiveScreen("invitation")}
         >
-          기존 화면
+          일반 청첩장
         </SwitchButton>
         <SwitchButton
           type="button"
@@ -71,7 +73,11 @@ export function PostLoginShell() {
         </SwitchButton>
       </Switcher>
 
-      {activeScreen === "lobby" ? <GameScreen /> : <ThreeDWorldScreen />}
+      {activeScreen === "invitation" ? (
+        <InvitationScreen />
+      ) : (
+        <ThreeDWorldScreen />
+      )}
     </Shell>
   );
 }

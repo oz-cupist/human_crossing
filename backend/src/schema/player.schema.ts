@@ -13,6 +13,12 @@ export const PLAYER_FIELDS = {
     required: false,
     label: "PIN 해시",
   },
+  bio: {
+    type: "string" as const,
+    required: false,
+    maxLength: 500,
+    label: "자기소개",
+  },
   joinedAt: {
     type: "timestamp" as const,
     defaultNow: true,

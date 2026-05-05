@@ -37,3 +37,71 @@ model Guestbook {
 
   @@map("guestbook")
 }
+
+model Wedding {
+  id           String         @id @default("main")
+  groomName    String?
+  brideName    String?
+  weddingDate  DateTime?      @db.Timestamptz(3)
+  /// IANA timezone (e.g. "Asia/Seoul"). weddingDate를 사용자에게 보여줄 기준 zone.
+  timezone     String         @default("Asia/Seoul")
+  heroImageUrl String?
+  groomMessage String?
+  brideMessage String?
+  venueId      String?        @unique
+  updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
+  venue        Venue?         @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  photos       WeddingPhoto[]
+
+  @@map("wedding")
+}
+
+model Venue {
+  id          String   @id @default(uuid())
+  name        String
+  address     String?
+  /// 위도. 카카오맵/구글맵 임베드용. NULL이면 주소 텍스트로만 표시.
+  lat         Float?
+  /// 경도.
+  lng         Float?
+  parkingInfo String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  wedding     Wedding?
+
+  @@map("venue")
+}
+
+model AdminUser {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String
+  password  String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("admin_user")
+}
+
+model Asset {
+  id           String   @id @default(uuid())
+  url          String   @unique
+  originalName String
+  contentType  String
+  size         Int
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("asset")
+}
+
+model WeddingPhoto {
+  id        String   @id @default(uuid())
+  weddingId String
+  url       String
+  caption   String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+
+  @@index([weddingId, sortOrder])
+  @@map("wedding_photo")
+}
