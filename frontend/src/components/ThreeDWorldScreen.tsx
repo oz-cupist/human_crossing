@@ -121,13 +121,27 @@ function WorldModel() {
   return <primitive object={scene} />;
 }
 
+const MOBILE_MEDIA_QUERY = "(max-width: 768px)";
+
 export function ThreeDWorldScreen() {
   const { player } = useGame();
   const [showGuestbook, setShowGuestbook] = useState(false);
   const [isNearSignboard, setIsNearSignboard] = useState(false);
+  const [isMobile, setIsMobile] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia(MOBILE_MEDIA_QUERY).matches,
+  );
   const joystickRef = useRef<JoystickInput>({ x: 0, z: 0 });
   const playerPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.3, 0));
   const orbitRef = useRef<any>(null!);
+
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_MEDIA_QUERY);
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
 
   const characterIndex = useMemo(
     () => Math.floor(Math.random() * CHARACTER_MODELS.length),
@@ -187,6 +201,7 @@ export function ThreeDWorldScreen() {
             positionRef={playerPosRef}
             characterIndex={characterIndex}
             onPositionUpdate={sendPosition}
+            disableKeyboard={isMobile || showGuestbook}
           />
           <OtherPlayers players={remotePlayers} />
         </Suspense>

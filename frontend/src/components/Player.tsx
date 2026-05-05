@@ -27,9 +27,10 @@ interface PlayerProps {
   positionRef?: React.RefObject<THREE.Vector3>;
   characterIndex?: number;
   onPositionUpdate?: (x: number, y: number, z: number, rotationY: number, action: string) => void;
+  disableKeyboard?: boolean;
 }
 
-export function Player({ onSignboardProximity, joystickInput, positionRef, characterIndex, onPositionUpdate }: PlayerProps) {
+export function Player({ onSignboardProximity, joystickInput, positionRef, characterIndex, onPositionUpdate, disableKeyboard }: PlayerProps) {
   const group = useRef<THREE.Group>(null!);
   const sendTimer = useRef(0);
   const modelUrl = useMemo(
@@ -42,6 +43,13 @@ export function Player({ onSignboardProximity, joystickInput, positionRef, chara
   const wasNearRef = useRef(false);
 
   useEffect(() => {
+    if (disableKeyboard) {
+      keysRef.current.forward = false;
+      keysRef.current.backward = false;
+      keysRef.current.left = false;
+      keysRef.current.right = false;
+      return;
+    }
     const onDown = (e: KeyboardEvent) => {
       switch (e.code) {
         case "KeyW": case "ArrowUp": keysRef.current.forward = true; break;
@@ -64,7 +72,7 @@ export function Player({ onSignboardProximity, joystickInput, positionRef, chara
       document.removeEventListener("keydown", onDown);
       document.removeEventListener("keyup", onUp);
     };
-  }, []);
+  }, [disableKeyboard]);
 
   useEffect(() => {
     if (names.length > 0 && actions[names[0]]) {
