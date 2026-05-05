@@ -6,7 +6,8 @@ export interface GameContextValue {
   isGameStarted: boolean;
   isLoading: boolean;
   error: string | null;
-  join: (nickname: string, pin: string) => Promise<void>;
+  register: (nickname: string, pin: string) => Promise<void>;
+  login: (nickname: string, pin: string) => Promise<void>;
   updateNickname: (nickname: string) => Promise<void>;
   deleteAccount: () => Promise<void>;
   logout: () => void;

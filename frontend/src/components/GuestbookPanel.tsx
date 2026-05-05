@@ -181,7 +181,7 @@ export function GuestbookPanel() {
     setLoading(true);
     try {
       const message = content.trim();
-      await createGuestbook(player.id, message);
+      await createGuestbook(message);
       setContent("");
       speak(message);
       await fetchEntries();
@@ -196,7 +196,7 @@ export function GuestbookPanel() {
     if (!editContent.trim() || loading) return;
     setLoading(true);
     try {
-      await updateGuestbook(id, player.id, editContent.trim());
+      await updateGuestbook(id, editContent.trim());
       setEditingId(null);
       setEditContent("");
       await fetchEntries();
@@ -210,7 +210,7 @@ export function GuestbookPanel() {
   const handleDelete = async (id: string) => {
     if (!confirm("정말 삭제하시겠습니까?")) return;
     try {
-      await deleteGuestbook(id, player.id);
+      await deleteGuestbook(id);
       await fetchEntries();
     } catch (err) {
       console.error("방명록 삭제 실패:", err);

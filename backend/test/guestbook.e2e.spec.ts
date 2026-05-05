@@ -14,7 +14,9 @@ describe("Guestbook API (e2e)", () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let authorId: string;
+  let authorToken: string;
   let otherPlayerId: string;
+  let otherToken: string;
   let entryId: string;
 
   beforeAll(async () => {
@@ -28,20 +30,22 @@ describe("Guestbook API (e2e)", () => {
 
     prisma = app.get(PrismaService);
 
-    // 테스트용 플레이어 2명 생성
     const author = await request(app.getHttpServer())
-      .post("/api/players/join")
-      .send({ nickname: `ga_${Date.now() % 100000}`, pin: "1234" });
+      .post("/api/auth/register")
+      .send({ nickname: `ga_${Date.now() % 100000}`, pin: "1234" })
+      .expect(201);
     authorId = author.body.player.id;
+    authorToken = author.body.accessToken;
 
     const other = await request(app.getHttpServer())
-      .post("/api/players/join")
-      .send({ nickname: `go_${Date.now() % 100000}`, pin: "5678" });
+      .post("/api/auth/register")
+      .send({ nickname: `go_${Date.now() % 100000}`, pin: "5678" })
+      .expect(201);
     otherPlayerId = other.body.player.id;
+    otherToken = other.body.accessToken;
   });
 
   afterAll(async () => {
-    // 테스트 데이터 정리: 방명록 먼저, 플레이어 후
     const ids = [authorId, otherPlayerId].filter(Boolean);
     if (ids.length > 0) {
       await prisma.guestbook.deleteMany({
@@ -54,11 +58,19 @@ describe("Guestbook API (e2e)", () => {
     await app.close();
   });
 
-  describe("POST /api/guestbook", () => {
-    it("방명록 작성 성공", async () => {
+  describe("POST /api/guestbook (보호)", () => {
+    it("토큰 없이 → 401", async () => {
+      await request(app.getHttpServer())
+        .post("/api/guestbook")
+        .send({ content: "토큰 없이 시도" })
+        .expect(401);
+    });
+
+    it("토큰으로 작성 성공", async () => {
       const res = await request(app.getHttpServer())
         .post("/api/guestbook")
-        .send({ authorId, content: "테스트 방명록입니다" })
+        .set("Authorization", `Bearer ${authorToken}`)
+        .send({ content: "테스트 방명록입니다" })
         .expect(201);
 
       expect(res.body.content).toBe("테스트 방명록입니다");
@@ -71,12 +83,13 @@ describe("Guestbook API (e2e)", () => {
     it("빈 내용 → 400", async () => {
       await request(app.getHttpServer())
         .post("/api/guestbook")
-        .send({ authorId, content: "" })
+        .set("Authorization", `Bearer ${authorToken}`)
+        .send({ content: "" })
         .expect(400);
     });
   });
 
-  describe("GET /api/guestbook", () => {
+  describe("GET /api/guestbook (공개)", () => {
     it("방명록 목록 조회", async () => {
       const res = await request(app.getHttpServer())
         .get("/api/guestbook")
@@ -91,49 +104,66 @@ describe("Guestbook API (e2e)", () => {
     });
   });
 
-  describe("PATCH /api/guestbook/:id", () => {
-    it("본인 방명록 수정 성공", async () => {
-      const res = await request(app.getHttpServer())
-        .patch(`/api/guestbook/${entryId}`)
-        .send({ authorId, content: "수정된 내용" })
-        .expect(200);
-
-      expect(res.body.content).toBe("수정된 내용");
-    });
-
-    it("다른 사람의 방명록 수정 → 403", async () => {
+  describe("PATCH /api/guestbook/:id (보호)", () => {
+    it("토큰 없이 → 401", async () => {
       await request(app.getHttpServer())
         .patch(`/api/guestbook/${entryId}`)
-        .send({ authorId: otherPlayerId, content: "해킹 시도" })
+        .send({ content: "토큰 없이 수정" })
+        .expect(401);
+    });
+
+    it("다른 사람 토큰 → 403", async () => {
+      await request(app.getHttpServer())
+        .patch(`/api/guestbook/${entryId}`)
+        .set("Authorization", `Bearer ${otherToken}`)
+        .send({ content: "해킹 시도" })
         .expect(403);
     });
 
-    it("존재하지 않는 방명록 수정 → 404", async () => {
+    it("본인 토큰 수정 성공", async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/api/guestbook/${entryId}`)
+        .set("Authorization", `Bearer ${authorToken}`)
+        .send({ content: "수정된 내용" })
+        .expect(200);
+      expect(res.body.content).toBe("수정된 내용");
+    });
+
+    it("존재하지 않는 ID → 404", async () => {
       await request(app.getHttpServer())
         .patch("/api/guestbook/00000000-0000-0000-0000-000000000000")
-        .send({ authorId, content: "유령" })
+        .set("Authorization", `Bearer ${authorToken}`)
+        .send({ content: "유령" })
         .expect(404);
     });
   });
 
-  describe("DELETE /api/guestbook/:id", () => {
-    it("다른 사람의 방명록 삭제 → 403", async () => {
+  describe("DELETE /api/guestbook/:id (보호)", () => {
+    it("토큰 없이 → 401", async () => {
       await request(app.getHttpServer())
-        .delete(`/api/guestbook/${entryId}?authorId=${otherPlayerId}`)
+        .delete(`/api/guestbook/${entryId}`)
+        .expect(401);
+    });
+
+    it("다른 사람 토큰 → 403", async () => {
+      await request(app.getHttpServer())
+        .delete(`/api/guestbook/${entryId}`)
+        .set("Authorization", `Bearer ${otherToken}`)
         .expect(403);
     });
 
-    it("본인 방명록 삭제 성공", async () => {
+    it("본인 토큰 삭제 성공", async () => {
       const res = await request(app.getHttpServer())
-        .delete(`/api/guestbook/${entryId}?authorId=${authorId}`)
+        .delete(`/api/guestbook/${entryId}`)
+        .set("Authorization", `Bearer ${authorToken}`)
         .expect(200);
-
       expect(res.body.message).toBe("방명록이 삭제되었습니다.");
     });
 
     it("이미 삭제된 방명록 → 404", async () => {
       await request(app.getHttpServer())
-        .delete(`/api/guestbook/${entryId}?authorId=${authorId}`)
+        .delete(`/api/guestbook/${entryId}`)
+        .set("Authorization", `Bearer ${authorToken}`)
         .expect(404);
     });
   });

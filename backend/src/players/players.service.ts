@@ -3,82 +3,13 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
-  UnauthorizedException,
 } from "@nestjs/common";
-import * as bcrypt from "bcryptjs";
 import { PrismaService } from "../database/prisma.service";
-import { PlayerDto, JoinResponseDto } from "./dto/player-response.dto";
+import { PlayerDto } from "./dto/player-response.dto";
 
 @Injectable()
 export class PlayersService {
   constructor(private readonly prisma: PrismaService) {}
-
-  async join(nickname: string, pin: string): Promise<JoinResponseDto> {
-    const validated = this.validateNickname(nickname);
-
-    // [Raw SQL] SELECT * FROM players WHERE nickname = $1
-    const existing = await this.prisma.player.findUnique({
-      where: { nickname: validated },
-    });
-
-    if (existing) {
-      // 기존 유저에 pinHash가 없으면 (레거시) PIN 설정
-      if (!existing.pinHash) {
-        const pinHash = await bcrypt.hash(pin, 10);
-        // [Raw SQL] UPDATE players SET "pinHash" = $2, "lastLoginAt" = NOW() WHERE id = $1 RETURNING *
-        const updated = await this.prisma.player.update({
-          where: { id: existing.id },
-          data: { pinHash, lastLoginAt: new Date() },
-        });
-        return {
-          message: "PIN이 설정되었습니다. 다시 오셨군요!",
-          player: this.toPlayerDto(updated),
-          isNew: false,
-        };
-      }
-
-      // PIN 검증
-      const isValid = await bcrypt.compare(pin, existing.pinHash);
-      if (!isValid) {
-        throw new UnauthorizedException("PIN이 일치하지 않습니다.");
-      }
-
-      // [Raw SQL] UPDATE players SET "lastLoginAt" = NOW() WHERE id = $1 RETURNING *
-      const updated = await this.prisma.player.update({
-        where: { id: existing.id },
-        data: { lastLoginAt: new Date() },
-      });
-
-      return {
-        message: "다시 오셨군요!",
-        player: this.toPlayerDto(updated),
-        isNew: false,
-      };
-    }
-
-    // 신규 가입
-    try {
-      const pinHash = await bcrypt.hash(pin, 10);
-      // [Raw SQL] INSERT INTO players (...) VALUES (...) RETURNING *
-      const created = await this.prisma.player.create({
-        data: {
-          nickname: validated,
-          pinHash,
-        },
-      });
-
-      return {
-        message: "환영합니다!",
-        player: this.toPlayerDto(created),
-        isNew: true,
-      };
-    } catch (error: any) {
-      if (error.code === "P2002") {
-        throw new ConflictException("이미 사용 중인 닉네임입니다.");
-      }
-      throw error;
-    }
-  }
 
   async updateNickname(id: string, nickname: string): Promise<PlayerDto> {
     const validated = this.validateNickname(nickname);

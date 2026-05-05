@@ -1,11 +1,11 @@
 import { GameProvider } from "./contexts/GameContext";
-import { NicknameScreen } from "./components/NicknameScreen";
+import { AuthScreen } from "./components/AuthScreen";
 import { PostLoginShell } from "./components/PostLoginShell";
 import { useGame } from "./contexts/useGame";
 
 function AppContent() {
   const { isGameStarted } = useGame();
-  return isGameStarted ? <PostLoginShell /> : <NicknameScreen />;
+  return isGameStarted ? <PostLoginShell /> : <AuthScreen />;
 }
 
 function App() {
