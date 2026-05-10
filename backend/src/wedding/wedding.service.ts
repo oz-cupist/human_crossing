@@ -18,6 +18,9 @@ export class WeddingService {
         photos: {
           orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         },
+        accounts: {
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        },
       },
     });
 
@@ -44,6 +47,15 @@ export class WeddingService {
       })),
       groomMessage: wedding.groomMessage,
       brideMessage: wedding.brideMessage,
+      accounts: wedding.accounts.map((a) => ({
+        id: a.id,
+        side: a.side === "bride" ? "bride" : "groom",
+        role: a.role,
+        bank: a.bank,
+        accountNumber: a.accountNumber,
+        holder: a.holder,
+        kakaopayUrl: a.kakaopayUrl,
+      })),
     } satisfies WeddingDto;
   }
 }

@@ -8,6 +8,10 @@ import { GuestbookPanel } from "./GuestbookPanel";
 import { GuestList } from "./GuestList";
 import { CoupleCarousel } from "./CoupleCarousel";
 import { GuestPhotosSection } from "./GuestPhotosSection";
+import { DDayBanner } from "./DDayBanner";
+import { Lightbox } from "./Lightbox";
+import { AccountSection } from "./AccountSection";
+import { ShareButton } from "./ShareButton";
 
 const Page = styled.div`
   min-height: 100vh;
@@ -184,10 +188,18 @@ const Gallery = styled.div`
   gap: 4px;
 `;
 
-const GalleryItem = styled.div<{ $src: string }>`
+const GalleryItem = styled.button<{ $src: string }>`
   aspect-ratio: 1;
   background: ${({ $src }) => `url("${$src}") center / cover`}, #ece2cf;
   border-radius: 2px;
+  border: none;
+  padding: 0;
+  cursor: zoom-in;
+  transition: transform 0.2s ease;
+
+  &:hover {
+    transform: scale(0.98);
+  }
 `;
 
 const TopBar = styled.nav`
@@ -293,6 +305,7 @@ export function InvitationScreen() {
   const { player, isGameStarted, logout } = useGame();
   const [wedding, setWedding] = useState<WeddingInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   useEffect(() => {
     getWedding()
@@ -300,6 +313,39 @@ export function InvitationScreen() {
       .catch((err) => console.error("청첩장 정보 로드 실패:", err))
       .finally(() => setLoading(false));
   }, []);
+
+  // 결혼식 정보 로드되면 OG 메타/타이틀 동적 갱신.
+  // 정적 OG는 index.html에 fallback으로 들어있고, JS-set 값은 SPA 진입 후 클라이언트가 보는 값을 갱신.
+  useEffect(() => {
+    if (!wedding) return;
+    const groom = wedding.groomName ?? "신랑";
+    const bride = wedding.brideName ?? "신부";
+    const title = `${groom} ❤︎ ${bride} 모바일 청첩장`;
+    document.title = title;
+
+    const setMeta = (selector: string, value: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.content = value;
+    };
+
+    const description = wedding.venue?.name
+      ? `${wedding.venue.name}에서 결혼식을 올립니다.`
+      : "저희 두 사람의 결혼식에 초대합니다.";
+    const image = wedding.heroImageUrl
+      ? wedding.heroImageUrl.startsWith("http")
+        ? wedding.heroImageUrl
+        : window.location.origin + wedding.heroImageUrl
+      : window.location.origin + "/animal_crossing_sky.png";
+
+    setMeta('meta[property="og:title"]', title);
+    setMeta('meta[property="og:description"]', description);
+    setMeta('meta[property="og:image"]', image);
+    setMeta('meta[property="og:url"]', window.location.origin + "/");
+    setMeta('meta[name="twitter:title"]', title);
+    setMeta('meta[name="twitter:description"]', description);
+    setMeta('meta[name="twitter:image"]', image);
+    setMeta('meta[name="description"]', description);
+  }, [wedding]);
 
   if (loading || !wedding) {
     return (
@@ -324,6 +370,15 @@ export function InvitationScreen() {
         <TopBar>
           <BrandMark>Wedding</BrandMark>
           <NavActions>
+            <ShareButton
+              title={`${wedding.groomName ?? "신랑"} ❤︎ ${wedding.brideName ?? "신부"} 모바일 청첩장`}
+              description={
+                wedding.venue?.name
+                  ? `${wedding.venue.name}에서 결혼식을 올립니다.`
+                  : "저희 두 사람의 결혼식에 초대합니다."
+              }
+              imageUrl={wedding.heroImageUrl ?? "/animal_crossing_sky.png"}
+            />
             <NavLink to="/world">3D World</NavLink>
             {isGameStarted ? (
               <NavGhostButton type="button" onClick={logout}>
@@ -350,6 +405,12 @@ export function InvitationScreen() {
           </Names>
           {dateText && <HeroDate>{dateText}</HeroDate>}
         </Hero>
+
+        <DDayBanner
+          weddingDate={wedding.weddingDate}
+          groomName={wedding.groomName}
+          brideName={wedding.brideName}
+        />
 
         {(wedding.groomMessage || wedding.brideMessage) && (
           <Section>
@@ -400,11 +461,22 @@ export function InvitationScreen() {
               {wedding.gallery.map((photo, idx) => (
                 <GalleryItem
                   key={idx}
+                  type="button"
                   $src={photo.url}
                   title={photo.caption ?? undefined}
+                  onClick={() => setLightboxIdx(idx)}
+                  aria-label={photo.caption ?? `사진 ${idx + 1}`}
                 />
               ))}
             </Gallery>
+          </Section>
+        )}
+
+        {wedding.accounts.length > 0 && (
+          <Section>
+            <SectionTitle>마음 전하실 곳</SectionTitle>
+            <Divider />
+            <AccountSection accounts={wedding.accounts} />
           </Section>
         )}
 
@@ -424,7 +496,10 @@ export function InvitationScreen() {
           <Section>
             <SectionTitle>Our Story</SectionTitle>
             <Divider />
-            <CoupleCarousel photos={wedding.gallery} />
+            <CoupleCarousel
+              photos={wedding.gallery}
+              onOpen={(i) => setLightboxIdx(i)}
+            />
           </Section>
         )}
 
@@ -436,6 +511,14 @@ export function InvitationScreen() {
           </Section>
         )}
       </Content>
+
+      {lightboxIdx !== null && wedding.gallery.length > 0 && (
+        <Lightbox
+          photos={wedding.gallery}
+          initialIndex={lightboxIdx}
+          onClose={() => setLightboxIdx(null)}
+        />
+      )}
     </Page>
   );
 }

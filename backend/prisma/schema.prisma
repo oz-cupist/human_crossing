@@ -53,8 +53,29 @@ model Wedding {
   updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
   venue        Venue?         @relation(fields: [venueId], references: [id], onDelete: SetNull)
   photos       WeddingPhoto[]
+  accounts     WeddingAccount[]
 
   @@map("wedding")
+}
+
+model WeddingAccount {
+  id            String   @id @default(uuid())
+  weddingId     String
+  /// "groom" | "bride" — 신랑측/신부측 구분
+  side          String
+  /// "본인" | "아버지" | "어머니" 등 자유 텍스트
+  role          String
+  bank          String
+  accountNumber String
+  holder        String
+  /// 카카오페이 송금 URL (선택). 없으면 복사만 노출.
+  kakaopayUrl   String?
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  wedding       Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+
+  @@index([weddingId, side, sortOrder])
+  @@map("wedding_account")
 }
 
 model Venue {

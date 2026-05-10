@@ -11,6 +11,16 @@ export interface Venue {
   parkingInfo: string | null;
 }
 
+export interface WeddingAccount {
+  id: string;
+  side: "groom" | "bride";
+  role: string;
+  bank: string;
+  accountNumber: string;
+  holder: string;
+  kakaopayUrl: string | null;
+}
+
 export interface WeddingInfo {
   groomName: string | null;
   brideName: string | null;
@@ -22,4 +32,5 @@ export interface WeddingInfo {
   gallery: WeddingPhoto[];
   groomMessage: string | null;
   brideMessage: string | null;
+  accounts: WeddingAccount[];
 }

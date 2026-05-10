@@ -26,6 +26,10 @@ import {
   GUEST_PHOTO_TABLE,
   GUEST_PHOTO_FIELDS,
 } from "../src/schema/guest-photo.schema";
+import {
+  WEDDING_ACCOUNT_TABLE,
+  WEDDING_ACCOUNT_FIELDS,
+} from "../src/schema/wedding-account.schema";
 
 const sessionSecret =
   process.env.SESSION_SECRET ??
@@ -169,6 +173,10 @@ export default withAuth(
       Venue: buildKeystoneList(VENUE_TABLE, VENUE_FIELDS),
       Asset: buildKeystoneList(ASSET_TABLE, ASSET_FIELDS),
       GuestPhoto: buildKeystoneList(GUEST_PHOTO_TABLE, GUEST_PHOTO_FIELDS),
+      WeddingAccount: buildKeystoneList(
+        WEDDING_ACCOUNT_TABLE,
+        WEDDING_ACCOUNT_FIELDS,
+      ),
     },
   }),
 );

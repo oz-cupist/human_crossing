@@ -8,6 +8,29 @@ export class WeddingPhotoDto {
   caption!: string | null;
 }
 
+export class WeddingAccountDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ enum: ["groom", "bride"] })
+  side!: "groom" | "bride";
+
+  @ApiProperty({ example: "본인 / 아버지 / 어머니" })
+  role!: string;
+
+  @ApiProperty({ example: "신한은행" })
+  bank!: string;
+
+  @ApiProperty({ example: "110-123-456789" })
+  accountNumber!: string;
+
+  @ApiProperty({ example: "김신랑" })
+  holder!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  kakaopayUrl!: string | null;
+}
+
 export class VenueDto {
   @ApiProperty({ type: String, example: "더플라자호텔 그랜드볼룸" })
   name!: string;
@@ -52,4 +75,7 @@ export class WeddingDto {
 
   @ApiProperty({ type: String, nullable: true, example: "귀한 걸음으로..." })
   brideMessage!: string | null;
+
+  @ApiProperty({ type: [WeddingAccountDto] })
+  accounts!: WeddingAccountDto[];
 }

@@ -33,11 +33,15 @@ const Slide = styled.div`
   }
 `;
 
-const SlideImage = styled.div<{ $src: string }>`
+const SlideImage = styled.button<{ $src: string }>`
   aspect-ratio: 3 / 4;
+  width: 100%;
   background: ${({ $src }) => `url("${$src}") center / cover`}, #ece2cf;
   border-radius: 4px;
   box-shadow: 0 12px 30px rgba(74, 61, 47, 0.08);
+  border: none;
+  padding: 0;
+  cursor: zoom-in;
 `;
 
 const Caption = styled.p`
@@ -67,7 +71,13 @@ const Dot = styled.button<{ $active: boolean }>`
   transition: width 0.25s ease, background 0.25s ease;
 `;
 
-export function CoupleCarousel({ photos }: { photos: WeddingPhoto[] }) {
+export function CoupleCarousel({
+  photos,
+  onOpen,
+}: {
+  photos: WeddingPhoto[];
+  onOpen?: (index: number) => void;
+}) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
 
@@ -97,7 +107,12 @@ export function CoupleCarousel({ photos }: { photos: WeddingPhoto[] }) {
       <Track ref={trackRef}>
         {photos.map((p, i) => (
           <Slide key={i}>
-            <SlideImage $src={p.url} />
+            <SlideImage
+              type="button"
+              $src={p.url}
+              onClick={() => onOpen?.(i)}
+              aria-label={p.caption ?? `사진 ${i + 1}`}
+            />
             <Caption>{p.caption ?? ""}</Caption>
           </Slide>
         ))}
