@@ -1,3 +1,5 @@
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css");
+
 @font-face {
   font-family: "Cafe24Ssurround";
   src: url("./assets/fonts/Cafe24Ssurround.ttf") format("truetype");
@@ -17,6 +19,14 @@ body,
 #root {
   width: 100%;
   height: 100%;
-  overflow: hidden;
-  font-family: "Cafe24Ssurround", sans-serif;
+  font-family: "Pretendard Variable", Pretendard, -apple-system,
+    BlinkMacSystemFont, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: #2c2620;
+  background: #faf6f0;
+}
+
+body {
+  overflow-x: hidden;
 }

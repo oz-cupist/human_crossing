@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import styled from "styled-components";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import { useGame } from "../contexts/useGame";
 
 type Mode = "login" | "register";
@@ -75,6 +76,7 @@ const Input = styled.input`
   outline: none;
   transition: border-color 0.2s;
   text-align: center;
+  font-family: inherit;
 
   &:focus {
     border-color: #69c98e;
@@ -94,6 +96,7 @@ const Button = styled.button<{ $isLoading: boolean }>`
   font-size: 16px;
   font-weight: 700;
   cursor: ${({ $isLoading }) => ($isLoading ? "not-allowed" : "pointer")};
+  font-family: inherit;
   transition:
     background 0.2s,
     transform 0.1s;
@@ -120,14 +123,39 @@ const Hint = styled.p`
   margin: 8px 0 0 0;
 `;
 
+const BackLink = styled(Link)`
+  display: inline-block;
+  margin-top: 20px;
+  font-size: 12px;
+  color: #6b9b7a;
+  text-decoration: none;
+  letter-spacing: 0.05em;
+
+  &:hover {
+    text-decoration: underline;
+  }
+`;
+
 export function AuthScreen() {
-  const { register, login, isLoading, error } = useGame();
+  const { register, login, isGameStarted, isLoading, error } = useGame();
+  const navigate = useNavigate();
+  const location = useLocation() as { state?: { from?: string } };
   const [mode, setMode] = useState<Mode>("login");
   const [nickname, setNickname] = useState("");
   const [pin, setPin] = useState("");
 
   const isValid = nickname.trim().length > 0 && /^\d{4,6}$/.test(pin);
   const submitLabel = mode === "login" ? "로그인" : "회원가입";
+
+  // 이미 로그인 상태면 로그인 화면 머무를 이유 없음.
+  useEffect(() => {
+    if (isGameStarted) {
+      const target = location.state?.from && location.state.from !== "/login"
+        ? location.state.from
+        : "/world";
+      navigate(target, { replace: true });
+    }
+  }, [isGameStarted, location.state, navigate]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -206,6 +234,7 @@ export function AuthScreen() {
               : "이미 계정이 있다면 로그인 탭을 눌러주세요."}
           </Hint>
         </Form>
+        <BackLink to="/">← 청첩장으로 돌아가기</BackLink>
       </Card>
     </Container>
   );

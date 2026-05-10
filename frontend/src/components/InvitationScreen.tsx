@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import styled from "styled-components";
+import { Link } from "react-router-dom";
 import { useGame } from "../contexts/useGame";
 import { getWedding } from "../api/wedding";
 import type { WeddingInfo } from "../types/wedding";
 import { GuestbookPanel } from "./GuestbookPanel";
 import { GuestList } from "./GuestList";
+import { CoupleCarousel } from "./CoupleCarousel";
+import { GuestPhotosSection } from "./GuestPhotosSection";
 
 const Page = styled.div`
   min-height: 100vh;
-  background: linear-gradient(180deg, #fdf7ee 0%, #f6e9d3 100%);
-  font-family: "Cafe24Ssurround", sans-serif;
-  color: #4a3a2c;
+  background: #faf6f0;
+  color: #4a3d2f;
   display: flex;
   justify-content: center;
 `;
@@ -18,19 +20,20 @@ const Page = styled.div`
 const Content = styled.div`
   width: 100%;
   max-width: 460px;
-  padding: 0 0 80px;
+  padding: 0 0 96px;
+  position: relative;
 `;
 
 const Hero = styled.section<{ $bg: string }>`
   position: relative;
-  height: 70vh;
-  min-height: 480px;
-  background: ${({ $bg }) => `url("${$bg}") center / cover`}, #f3e3c8;
+  height: 78vh;
+  min-height: 520px;
+  background: ${({ $bg }) => `url("${$bg}") center / cover`}, #ece2cf;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
-  padding: 40px 24px 50px;
+  padding: 40px 28px 56px;
   color: #fff;
   text-align: center;
 
@@ -40,8 +43,8 @@ const Hero = styled.section<{ $bg: string }>`
     inset: 0;
     background: linear-gradient(
       180deg,
-      rgba(0, 0, 0, 0.05) 0%,
-      rgba(0, 0, 0, 0.45) 100%
+      rgba(0, 0, 0, 0) 30%,
+      rgba(0, 0, 0, 0.42) 100%
     );
   }
 
@@ -51,126 +54,212 @@ const Hero = styled.section<{ $bg: string }>`
   }
 `;
 
+const HeroTag = styled.p`
+  font-size: 11px;
+  letter-spacing: 0.4em;
+  font-weight: 500;
+  margin: 0 0 16px;
+  opacity: 0.92;
+  text-transform: uppercase;
+`;
+
 const Names = styled.h1`
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  margin: 0 0 12px;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+  font-size: 30px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  margin: 0 0 18px;
+  line-height: 1.4;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
 
   span.amp {
-    margin: 0 12px;
+    display: block;
+    font-size: 18px;
+    font-weight: 300;
+    margin: 6px 0;
     opacity: 0.85;
   }
 `;
 
 const HeroDate = styled.p`
-  font-size: 15px;
+  font-size: 13px;
   margin: 0;
+  letter-spacing: 0.18em;
+  font-weight: 400;
   opacity: 0.95;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
 `;
 
 const Section = styled.section`
-  padding: 28px 24px;
+  padding: 56px 28px;
 `;
 
 const SectionTitle = styled.h2`
-  font-size: 14px;
-  letter-spacing: 0.18em;
+  font-size: 11px;
+  letter-spacing: 0.42em;
   text-align: center;
-  margin: 0 0 18px;
-  color: #c98e57;
-  font-weight: 700;
+  margin: 0 0 28px;
+  color: #a08968;
+  font-weight: 600;
+  text-transform: uppercase;
+`;
+
+const Divider = styled.div`
+  width: 32px;
+  height: 1px;
+  background: #d8c9ae;
+  margin: 0 auto 28px;
 `;
 
 const Greeting = styled.div`
   text-align: center;
   font-size: 14px;
-  line-height: 1.9;
+  line-height: 2;
   white-space: pre-wrap;
-  color: #5a4734;
+  color: #5a4d3d;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+
+  & + & {
+    margin-top: 28px;
+    padding-top: 28px;
+    border-top: 1px solid #ede2cf;
+  }
 `;
 
 const InfoCard = styled.div`
-  background: rgba(255, 255, 255, 0.85);
-  border-radius: 18px;
-  padding: 22px;
+  background: #fffdf8;
+  border: 1px solid #ede2cf;
+  border-radius: 4px;
+  padding: 28px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
   font-size: 14px;
 `;
 
 const InfoRow = styled.div`
   display: flex;
-  gap: 12px;
+  gap: 16px;
   align-items: baseline;
 
   strong {
-    flex: 0 0 60px;
-    color: #c98e57;
-    font-size: 12px;
-    letter-spacing: 0.1em;
-    font-weight: 700;
+    flex: 0 0 56px;
+    color: #a08968;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    font-weight: 600;
+    text-transform: uppercase;
   }
 
   span {
     flex: 1;
+    color: #4a3d2f;
+    line-height: 1.65;
   }
 `;
 
 const MapButton = styled.a`
   display: inline-block;
-  margin-top: 8px;
-  padding: 10px 14px;
-  background: #c98e57;
-  color: white;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
+  margin-top: 6px;
+  padding: 12px 18px;
+  background: #4a3d2f;
+  color: #faf6f0;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
   text-decoration: none;
   text-align: center;
+  text-transform: uppercase;
+  transition: background 0.2s ease;
+
+  &:hover {
+    background: #2c2620;
+  }
 `;
 
 const Gallery = styled.div`
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 4px;
 `;
 
 const GalleryItem = styled.div<{ $src: string }>`
   aspect-ratio: 1;
-  background: ${({ $src }) => `url("${$src}") center / cover`}, #e9dcc1;
-  border-radius: 6px;
+  background: ${({ $src }) => `url("${$src}") center / cover`}, #ece2cf;
+  border-radius: 2px;
 `;
 
-const FooterBar = styled.div`
+const TopBar = styled.nav`
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  background: rgba(250, 246, 240, 0.85);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(216, 201, 174, 0.4);
+`;
+
+const BrandMark = styled.span`
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  color: #a08968;
+  font-weight: 600;
+  text-transform: uppercase;
+`;
+
+const NavActions = styled.div`
   display: flex;
   gap: 8px;
-  justify-content: center;
-  padding: 24px 24px 0;
-  flex-wrap: wrap;
+  align-items: center;
 `;
 
-const FooterButton = styled.button`
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(74, 58, 44, 0.2);
-  background: rgba(255, 255, 255, 0.7);
-  color: #5a4734;
-  font-size: 12px;
+const NavLink = styled(Link)`
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: #4a3d2f;
+  text-decoration: none;
+  padding: 6px 12px;
+  border: 1px solid #d8c9ae;
+  border-radius: 999px;
+  font-weight: 500;
+  text-transform: uppercase;
+  transition: background 0.2s ease, color 0.2s ease;
+
+  &:hover {
+    background: #4a3d2f;
+    color: #faf6f0;
+    border-color: #4a3d2f;
+  }
+`;
+
+const NavGhostButton = styled.button`
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: #6b5b48;
+  background: transparent;
+  border: none;
+  padding: 6px 4px;
   cursor: pointer;
   font-family: inherit;
+  font-weight: 500;
+  text-transform: uppercase;
+
   &:hover {
-    background: rgba(255, 255, 255, 0.9);
+    color: #2c2620;
   }
 `;
 
 const Skeleton = styled.div`
-  padding: 80px 24px;
+  padding: 120px 24px;
   text-align: center;
-  color: #b59a76;
+  color: #b8a584;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
 `;
 
 const FALLBACK_HERO = "/animal_crossing_sky.png";
@@ -179,7 +268,6 @@ function formatWeddingDate(iso: string | null, timezone: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
-  // 결혼식 시작 시각은 hostess timezone 기준으로 항상 동일하게 보여야 함.
   const parts = new Intl.DateTimeFormat("ko-KR", {
     timeZone: timezone,
     year: "numeric",
@@ -202,7 +290,7 @@ function formatWeddingDate(iso: string | null, timezone: string): string {
 }
 
 export function InvitationScreen() {
-  const { player, logout } = useGame();
+  const { player, isGameStarted, logout } = useGame();
   const [wedding, setWedding] = useState<WeddingInfo | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -217,7 +305,7 @@ export function InvitationScreen() {
     return (
       <Page>
         <Content>
-          <Skeleton>청첩장을 불러오는 중...</Skeleton>
+          <Skeleton>Loading…</Skeleton>
         </Content>
       </Page>
     );
@@ -233,7 +321,28 @@ export function InvitationScreen() {
   return (
     <Page>
       <Content>
+        <TopBar>
+          <BrandMark>Wedding</BrandMark>
+          <NavActions>
+            <NavLink to="/world">3D World</NavLink>
+            {isGameStarted ? (
+              <NavGhostButton type="button" onClick={logout}>
+                Logout
+              </NavGhostButton>
+            ) : (
+              <NavGhostButton
+                as={Link}
+                to="/login"
+                style={{ textDecoration: "none" }}
+              >
+                Login
+              </NavGhostButton>
+            )}
+          </NavActions>
+        </TopBar>
+
         <Hero $bg={heroBg}>
+          <HeroTag>Save the Date</HeroTag>
           <Names>
             {wedding.groomName ?? "신랑"}
             <span className="amp">&</span>
@@ -244,41 +353,40 @@ export function InvitationScreen() {
 
         {(wedding.groomMessage || wedding.brideMessage) && (
           <Section>
-            <SectionTitle>인사말</SectionTitle>
-            <Greeting>
-              {wedding.groomMessage}
-              {wedding.groomMessage && wedding.brideMessage && "\n\n"}
-              {wedding.brideMessage}
-            </Greeting>
+            <SectionTitle>Invitation</SectionTitle>
+            <Divider />
+            {wedding.groomMessage && <Greeting>{wedding.groomMessage}</Greeting>}
+            {wedding.brideMessage && <Greeting>{wedding.brideMessage}</Greeting>}
           </Section>
         )}
 
         <Section>
-          <SectionTitle>예식 안내</SectionTitle>
+          <SectionTitle>Wedding Day</SectionTitle>
+          <Divider />
           <InfoCard>
             <InfoRow>
-              <strong>일시</strong>
+              <strong>Date</strong>
               <span>{dateText || "추후 안내"}</span>
             </InfoRow>
             <InfoRow>
-              <strong>장소</strong>
+              <strong>Place</strong>
               <span>{venue?.name ?? "추후 안내"}</span>
             </InfoRow>
             {venue?.address && (
               <InfoRow>
-                <strong>주소</strong>
+                <strong>Addr</strong>
                 <span>{venue.address}</span>
               </InfoRow>
             )}
             {venue?.parkingInfo && (
               <InfoRow>
-                <strong>주차</strong>
+                <strong>Park</strong>
                 <span>{venue.parkingInfo}</span>
               </InfoRow>
             )}
             {mapUrl && (
               <MapButton href={mapUrl} target="_blank" rel="noreferrer">
-                지도에서 보기
+                View on Map
               </MapButton>
             )}
           </InfoCard>
@@ -286,7 +394,8 @@ export function InvitationScreen() {
 
         {wedding.gallery.length > 0 && (
           <Section>
-            <SectionTitle>갤러리</SectionTitle>
+            <SectionTitle>Gallery</SectionTitle>
+            <Divider />
             <Gallery>
               {wedding.gallery.map((photo, idx) => (
                 <GalleryItem
@@ -300,19 +409,31 @@ export function InvitationScreen() {
         )}
 
         <Section>
-          <SectionTitle>축하 한마디</SectionTitle>
+          <SectionTitle>Guestbook</SectionTitle>
+          <Divider />
           <GuestbookPanel />
         </Section>
 
         <Section>
-          <SectionTitle>하객 명단</SectionTitle>
-          <GuestList />
+          <SectionTitle>Guest Photos</SectionTitle>
+          <Divider />
+          <GuestPhotosSection />
         </Section>
 
+        {wedding.gallery.length > 0 && (
+          <Section>
+            <SectionTitle>Our Story</SectionTitle>
+            <Divider />
+            <CoupleCarousel photos={wedding.gallery} />
+          </Section>
+        )}
+
         {player && (
-          <FooterBar>
-            <FooterButton onClick={logout}>로그아웃</FooterButton>
-          </FooterBar>
+          <Section>
+            <SectionTitle>Guests</SectionTitle>
+            <Divider />
+            <GuestList />
+          </Section>
         )}
       </Content>
     </Page>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import styled from "styled-components";
+import { Link } from "react-router-dom";
 import { useGame } from "../contexts/useGame";
 import type { GuestbookEntry } from "../types/guestbook";
 import {
@@ -11,35 +12,25 @@ import {
 import { useAnimalese } from "../hooks/useAnimalese";
 
 const Card = styled.div`
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(16px);
-  border-radius: 24px;
-  padding: 24px;
-  max-width: 500px;
   width: 100%;
-  color: #2d3436;
+  color: #4a3d2f;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 `;
 
 const EntryList = styled.div`
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-`;
-
-const Header = styled.div`
   display: flex;
-  align-items: center;
-  margin-bottom: 16px;
+  flex-direction: column;
+  gap: 10px;
 `;
 
-const Title = styled.h2`
-  font-size: 18px;
-  font-weight: 700;
-  margin: 0;
-  flex: 1;
+const Counter = styled.p`
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: #a08968;
+  margin: 0 0 16px;
+  text-align: center;
+  text-transform: uppercase;
 `;
 
 const WriteForm = styled.form`
@@ -50,105 +41,142 @@ const WriteForm = styled.form`
 
 const TextInput = styled.input`
   flex: 1;
-  padding: 10px 14px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.6);
-  color: #2d3436;
+  padding: 12px 14px;
+  border: 1px solid #ede2cf;
+  border-radius: 2px;
+  background: #fffdf8;
+  color: #4a3d2f;
   font-size: 14px;
   outline: none;
+  font-family: inherit;
+  transition: border-color 0.2s ease;
+
+  &:focus {
+    border-color: #a08968;
+  }
 
   &::placeholder {
-    color: rgba(0, 0, 0, 0.35);
+    color: #b8a584;
   }
 `;
 
 const SmallButton = styled.button`
-  padding: 10px 16px;
-  border-radius: 10px;
+  padding: 12px 16px;
+  border-radius: 2px;
   border: none;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.12em;
   cursor: pointer;
-  transition: background 0.2s;
+  font-family: inherit;
+  transition: background 0.2s ease;
   white-space: nowrap;
+  text-transform: uppercase;
 `;
 
 const SubmitButton = styled(SmallButton)`
-  background: rgba(0, 0, 0, 0.08);
-  color: #2d3436;
+  background: #4a3d2f;
+  color: #faf6f0;
 
   &:hover {
-    background: rgba(0, 0, 0, 0.14);
+    background: #2c2620;
   }
 
   &:disabled {
-    opacity: 0.5;
+    opacity: 0.4;
     cursor: not-allowed;
   }
 `;
 
 const EntryItem = styled.div`
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.03);
-  margin-bottom: 8px;
-
-  &:last-child {
-    margin-bottom: 0;
-  }
+  padding: 16px 18px;
+  border-radius: 2px;
+  background: #fffdf8;
+  border: 1px solid #ede2cf;
 `;
 
 const EntryHeader = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 `;
 
 const AuthorName = styled.span`
   font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
+  color: #4a3d2f;
 `;
 
 const EntryDate = styled.span`
   font-size: 11px;
-  opacity: 0.6;
+  color: #a08968;
+  letter-spacing: 0.04em;
 `;
 
 const EntryContent = styled.p`
   margin: 0;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.6;
+  color: #5a4d3d;
 `;
 
 const Actions = styled.div`
   display: flex;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 10px;
 `;
 
 const ActionButton = styled(SmallButton)`
-  padding: 4px 10px;
-  font-size: 11px;
-  background: rgba(0, 0, 0, 0.06);
-  color: #2d3436;
+  padding: 6px 10px;
+  font-size: 10px;
+  background: transparent;
+  color: #6b5b48;
+  border: 1px solid #d8c9ae;
 
   &:hover {
-    background: rgba(0, 0, 0, 0.1);
+    background: #4a3d2f;
+    color: #faf6f0;
+    border-color: #4a3d2f;
   }
 `;
 
 const DeleteButton = styled(ActionButton)`
   &:hover {
-    background: rgba(231, 76, 60, 0.5);
+    background: #b54a3a;
+    color: #faf6f0;
+    border-color: #b54a3a;
   }
 `;
 
 const EmptyText = styled.p`
   text-align: center;
-  opacity: 0.6;
-  font-size: 14px;
+  color: #a08968;
+  font-size: 13px;
+  padding: 24px 0;
+`;
+
+const LoginPrompt = styled.div`
+  border: 1px dashed #d8c9ae;
+  border-radius: 2px;
+  padding: 18px;
+  margin-bottom: 16px;
+  text-align: center;
+  color: #6b5b48;
+  font-size: 13px;
+  line-height: 1.6;
+
+  a {
+    display: inline-block;
+    margin-top: 8px;
+    color: #4a3d2f;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-decoration: none;
+    border-bottom: 1px solid #4a3d2f;
+    text-transform: uppercase;
+    font-size: 11px;
+  }
 `;
 
 export function GuestbookPanel() {
@@ -172,8 +200,6 @@ export function GuestbookPanel() {
   useEffect(() => {
     fetchEntries();
   }, []);
-
-  if (!player) return null;
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -219,25 +245,33 @@ export function GuestbookPanel() {
 
   return (
     <Card>
-      <Header>
-        <Title>축하 한마디 ({entries.length}개)</Title>
-      </Header>
+      <Counter>{entries.length} Messages</Counter>
 
-      <WriteForm onSubmit={handleCreate}>
-        <TextInput
-          placeholder="신랑신부에게 축하의 한마디를 남겨주세요!"
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          maxLength={500}
-          disabled={loading}
-        />
-        <SubmitButton type="submit" disabled={!content.trim() || loading}>
-          작성
-        </SubmitButton>
-      </WriteForm>
+      {player ? (
+        <WriteForm onSubmit={handleCreate}>
+          <TextInput
+            placeholder="신랑신부에게 축하의 한마디를 남겨주세요"
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            maxLength={500}
+            disabled={loading}
+          />
+          <SubmitButton type="submit" disabled={!content.trim() || loading}>
+            Send
+          </SubmitButton>
+        </WriteForm>
+      ) : (
+        <LoginPrompt>
+          축하의 한마디를 남기시려면 로그인이 필요합니다.
+          <br />
+          <Link to="/login">Login</Link>
+        </LoginPrompt>
+      )}
 
       <EntryList>
-        {entries.length === 0 && <EmptyText>아직 축하 메시지가 없습니다. 첫 번째로 남겨보세요!</EmptyText>}
+        {entries.length === 0 && (
+          <EmptyText>아직 축하 메시지가 없습니다.</EmptyText>
+        )}
 
         {entries.map((entry) => (
           <EntryItem key={entry.id}>
@@ -262,16 +296,16 @@ export function GuestbookPanel() {
                   autoFocus
                 />
                 <SubmitButton type="submit" disabled={!editContent.trim()}>
-                  저장
+                  Save
                 </SubmitButton>
                 <ActionButton type="button" onClick={() => setEditingId(null)}>
-                  취소
+                  Cancel
                 </ActionButton>
               </WriteForm>
             ) : (
               <>
                 <EntryContent>{entry.content}</EntryContent>
-                {entry.authorId === player.id && (
+                {player && entry.authorId === player.id && (
                   <Actions>
                     <ActionButton
                       onClick={() => {
@@ -279,10 +313,10 @@ export function GuestbookPanel() {
                         setEditContent(entry.content);
                       }}
                     >
-                      수정
+                      Edit
                     </ActionButton>
                     <DeleteButton onClick={() => handleDelete(entry.id)}>
-                      삭제
+                      Delete
                     </DeleteButton>
                   </Actions>
                 )}

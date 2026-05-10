@@ -23,6 +23,7 @@ model Player {
   lastPositionY Float       @default(0)
   lastPositionZ Float       @default(0)
   guestbooks    Guestbook[]
+  guestPhotos   GuestPhoto[]
 
   @@map("players")
 }
@@ -104,4 +105,16 @@ model WeddingPhoto {
 
   @@index([weddingId, sortOrder])
   @@map("wedding_photo")
+}
+
+model GuestPhoto {
+  id         String   @id @default(uuid())
+  uploaderId String
+  url        String
+  caption    String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  uploader   Player   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@map("guest_photo")
 }

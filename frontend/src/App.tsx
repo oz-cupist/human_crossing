@@ -1,17 +1,28 @@
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { GameProvider } from "./contexts/GameContext";
 import { AuthScreen } from "./components/AuthScreen";
-import { PostLoginShell } from "./components/PostLoginShell";
-import { useGame } from "./contexts/useGame";
-
-function AppContent() {
-  const { isGameStarted } = useGame();
-  return isGameStarted ? <PostLoginShell /> : <AuthScreen />;
-}
+import { InvitationScreen } from "./components/InvitationScreen";
+import { WorldScreen } from "./components/WorldScreen";
+import { ProtectedRoute } from "./components/ProtectedRoute";
 
 function App() {
   return (
     <GameProvider>
-      <AppContent />
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<InvitationScreen />} />
+          <Route path="/login" element={<AuthScreen />} />
+          <Route
+            path="/world"
+            element={
+              <ProtectedRoute>
+                <WorldScreen />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
     </GameProvider>
   );
 }

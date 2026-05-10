@@ -4,6 +4,7 @@ import type { PlayerData } from "../types/player";
 export interface GameContextValue {
   player: PlayerData | null;
   isGameStarted: boolean;
+  isBootstrapping: boolean;
   isLoading: boolean;
   error: string | null;
   register: (nickname: string, pin: string) => Promise<void>;

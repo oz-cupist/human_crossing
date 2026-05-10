@@ -16,12 +16,16 @@ import type { PlayerData } from "../types/player";
 export function GameProvider({ children }: { children: ReactNode }) {
   const [player, setPlayer] = useState<PlayerData | null>(null);
   const [isGameStarted, setIsGameStarted] = useState(false);
+  const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const token = getStoredToken();
-    if (!token) return;
+    if (!token) {
+      setIsBootstrapping(false);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -36,6 +40,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setIsGameStarted(true);
       } catch {
         setStoredToken(null);
+      } finally {
+        if (!cancelled) setIsBootstrapping(false);
       }
     })();
     return () => {
@@ -117,6 +123,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       value={{
         player,
         isGameStarted,
+        isBootstrapping,
         isLoading,
         error,
         register,
