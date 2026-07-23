@@ -19,7 +19,8 @@
 - **하객 사진** (`GuestPhotosSection`) — JWT 업로드 · 본인 사진 삭제
 - **Our Story 캐러셀** (`CoupleCarousel`)
 - **공유** (`ShareButton`) — 카카오 → Web Share → 클립보드 폴백 + OG 메타
-- **웨딩홀 게임** (`/world`, `GatherWorldScreen`) — 게더타운 스타일 2D 멀티플레이 공간
+- **웨딩홀 아케이드** (`/world`, `GatherWorldScreen`) — 게더타운 스타일 픽셀 미니게임
+  (인트로→닉네임→아바타→플레이, 탭 이동·카메라 스크롤, 하트 8개 수집 → 보상 3종, 방명록/갤러리)
 
 **백엔드**: NestJS `wedding` / `guestbook` / `guest-photos` 모듈, Prisma 모델
 (`Wedding`, `Venue`, `WeddingPhoto`, `WeddingAccount`, `GuestPhoto`), KeystoneJS 어드민.

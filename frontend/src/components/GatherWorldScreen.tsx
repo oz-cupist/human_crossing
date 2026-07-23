@@ -1,738 +1,775 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import styled from "styled-components";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { useNavigate } from "react-router-dom";
+import { createGlobalStyle } from "styled-components";
 import { useGame } from "../contexts/useGame";
-import { useMultiplayer } from "../hooks/useMultiplayer";
-import { VirtualJoystick, type JoystickInput } from "./VirtualJoystick";
-import { GuestbookModal } from "./GuestbookModal";
+import { getGuestbook, createGuestbook } from "../api/guestbook";
+import { getWedding } from "../api/wedding";
+import type { WeddingInfo } from "../types/wedding";
 
-/* -------------------------------------------------------------------------- */
-/*  게더타운 스타일 2D 웨딩홀                                                    */
-/*  - 캔버스 기반 탑다운 렌더링 (추가 의존성 없음)                                */
-/*  - Colyseus 멀티플레이 좌표(x, z)를 2D 픽셀 좌표로 그대로 재사용               */
-/*  - WASD/방향키 + 모바일 가상 조이스틱 이동, 벽 충돌                            */
-/*  - 방명록 스탠드/신랑신부 제단 근처에서 상호작용                              */
-/* -------------------------------------------------------------------------- */
+import groomUrl from "../assets/characters/pixel/char-groom.png";
+import brideUrl from "../assets/characters/pixel/char-bride.png";
+import guest1Url from "../assets/characters/pixel/char-guest1.png";
+import guest2Url from "../assets/characters/pixel/char-guest2.png";
+import guest3Url from "../assets/characters/pixel/char-guest3.png";
+import guest4Url from "../assets/characters/pixel/char-guest4.png";
+import guest5Url from "../assets/characters/pixel/char-guest5.png";
+import guest6Url from "../assets/characters/pixel/char-guest6.png";
+import guest7Url from "../assets/characters/pixel/char-guest7.png";
+import guest8Url from "../assets/characters/pixel/char-guest8.png";
 
-const TILE = 40;
+/* ==========================================================================
+ *  WEDDING ARCADE — 게더타운 스타일 픽셀 미니게임
+ *  디자인 핸드오프(design_handoff_wedding_game)를 타깃 코드베이스에 맞춰 재구현.
+ *  - 월드 640×1480px 카메라 스크롤, 탭 이동(SP=7px/frame)
+ *  - 하트 8개 수집 → 보상 3종(♥3/6/8) 해금
+ *  - 방명록: 기존 로그인 방명록 API 재사용(공개 읽기 + 로그인 작성)
+ *  - 갤러리/히든 포토: wedding.gallery 실제 사진 연동
+ *  성능: 카메라/플레이어는 rAF에서 ref로 직접 갱신(60fps 재렌더 방지),
+ *        하트 수집·근접·모달 등 이산 이벤트만 React state.
+ * ======================================================================== */
 
-// 웨딩홀 맵. 각 행은 정확히 같은 길이여야 함(19칸).
-//  #  벽(충돌)        .  마룻바닥        =  버진로드 카펫
-//  A  제단(신랑신부)   H  아치(충돌)      o  하객석 의자(충돌)
-//  *  화분(충돌)       G  방명록 스탠드    p  포토존 액자(충돌 · 장식)
-const MAP: string[] = [
-  "###################",
-  "#........H........#",
-  "#.......HAH.......#",
-  "#.......=A=.......#",
-  "#.......===.......#",
-  "#.ooooo.===.ooooo.#",
-  "#.ooooo.===.ooooo.#",
-  "#.......===.......#",
-  "#.ooooo.===.ooooo.#",
-  "#.ooooo.===.ooooo.#",
-  "#.*.....===.....*.#",
-  "#.......===.......#",
-  "#..G....===....p..#",
-  "#.......===.......#",
-  "###################",
+const W = 640;
+const H = 1480;
+const SP = 7;
+const KEY = "kjw-lhw-game-v2";
+const DESK = { x: 16, y: 90 };
+
+const HEARTS = [
+  { id: "h1", x: 30, y: 16 },
+  { id: "h2", x: 70, y: 22 },
+  { id: "h3", x: 18, y: 31 },
+  { id: "h4", x: 82, y: 39 },
+  { id: "h5", x: 50, y: 45 },
+  { id: "h6", x: 24, y: 57 },
+  { id: "h7", x: 76, y: 64 },
+  { id: "h8", x: 50, y: 76 },
 ];
 
-const MAP_W = MAP[0].length;
-const MAP_H = MAP.length;
-const WORLD_W = MAP_W * TILE;
-const WORLD_H = MAP_H * TILE;
+// index 0=신랑, 1=신부 는 하객이 선택할 수 없음(잠금). 순서는 디자인 그대로.
+const AVATARS = [
+  groomUrl,
+  brideUrl,
+  guest1Url,
+  guest3Url,
+  guest2Url,
+  guest4Url,
+  guest5Url,
+  guest6Url,
+  guest7Url,
+  guest8Url,
+];
+const GUEST_SPRITES = AVATARS.slice(2);
+const LOCKED: Record<number, string> = { 0: "신랑", 1: "신부" };
 
-const SOLID = new Set(["#", "o", "H", "*", "G", "p"]);
+interface Reward {
+  at: number;
+  type: "story" | "photo" | "card";
+  kicker: string;
+  title: string;
+  icon: string;
+  iconBg: string;
+  iconColor: string;
+}
+const REWARDS: Reward[] = [
+  { at: 3, type: "story", kicker: "REWARD 01", title: "러브스토리 해금", icon: "✎", iconBg: "#2a2246", iconColor: "#ff9ec0" },
+  { at: 6, type: "photo", kicker: "REWARD 02", title: "히든 포토 해금", icon: "★", iconBg: "#2a2450", iconColor: "#c9beff" },
+  { at: 8, type: "card", kicker: "REWARD 03", title: "감사 포토카드", icon: "♥", iconBg: "#3a2f14", iconColor: "#ffe08a" },
+];
 
-const tileAt = (col: number, row: number): string => {
-  if (row < 0 || row >= MAP_H || col < 0 || col >= MAP_W) return "#";
-  return MAP[row][col];
+const tablesP = [
+  { l: "14%", t: "22%" }, { l: "14%", t: "40%" }, { l: "14%", t: "58%" }, { l: "14%", t: "76%" },
+  { l: "86%", t: "28%" }, { l: "86%", t: "46%" }, { l: "86%", t: "64%" }, { l: "86%", t: "82%" },
+];
+const ceremonyP: { l: string; t: string }[] = [];
+[12, 15.5, 19].forEach((t) => [41, 50, 59].forEach((l) => ceremonyP.push({ l: l + "%", t: t + "%" })));
+const treesP = [
+  { l: "4%", t: "14%", s: "30px" }, { l: "96%", t: "14%", s: "34px" },
+  { l: "5%", t: "50%", s: "32px" }, { l: "96%", t: "52%", s: "30px" },
+  { l: "50%", t: "86%", s: "28px" }, { l: "6%", t: "92%", s: "34px" }, { l: "95%", t: "94%", s: "32px" },
+];
+const chandP = [
+  { l: "40%", t: "13%" }, { l: "62%", t: "20%" }, { l: "30%", t: "34%" }, { l: "70%", t: "48%" }, { l: "46%", t: "66%" },
+];
+
+interface Entry {
+  id: string;
+  name: string;
+  msg: string;
+  src: string;
+}
+
+const avatarForId = (id: string): string => {
+  let sum = 0;
+  for (let i = 0; i < id.length; i++) sum += id.charCodeAt(i);
+  return GUEST_SPRITES[sum % GUEST_SPRITES.length];
 };
 
-const isSolidPx = (px: number, py: number): boolean =>
-  SOLID.has(tileAt(Math.floor(px / TILE), Math.floor(py / TILE)));
+type Screen = "intro" | "name" | "select" | "play";
+type Modal = "none" | "guestbook" | "gallery" | "rewards" | "reward";
 
-const centerOfTile = (col: number, row: number) => ({
-  x: col * TILE + TILE / 2,
-  y: row * TILE + TILE / 2,
-});
+/* ------------------------------ global css ------------------------------- */
 
-// 특수 타일 위치 스캔
-function findTiles(ch: string): { x: number; y: number }[] {
-  const out: { x: number; y: number }[] = [];
-  for (let r = 0; r < MAP_H; r++) {
-    for (let c = 0; c < MAP_W; c++) {
-      if (MAP[r][c] === ch) out.push(centerOfTile(c, r));
-    }
-  }
-  return out;
-}
-
-const GUESTBOOK_POS = findTiles("G")[0] ?? centerOfTile(3, 12);
-const PHOTO_POS = findTiles("p")[0] ?? centerOfTile(15, 12);
-// 신랑신부 제단: 'A' 타일들의 평균 위치
-const COUPLE_POS = (() => {
-  const a = findTiles("A");
-  if (!a.length) return centerOfTile(9, 3);
-  const x = a.reduce((s, t) => s + t.x, 0) / a.length;
-  const y = a.reduce((s, t) => s + t.y, 0) / a.length;
-  return { x, y };
-})();
-
-const SPAWN = centerOfTile(9, 13); // 버진로드 입구
-
-type InteractType = "guestbook" | "couple" | "photo";
-interface Interaction {
-  type: InteractType;
-  x: number;
-  y: number;
-  radius: number;
-  label: string;
-}
-const INTERACTIONS: Interaction[] = [
-  { type: "guestbook", ...GUESTBOOK_POS, radius: 46, label: "📖 방명록 남기기" },
-  { type: "couple", ...COUPLE_POS, radius: 58, label: "💐 신랑신부에게 축하 인사" },
-  { type: "photo", ...PHOTO_POS, radius: 46, label: "📸 포토존에서 인증샷" },
-];
-
-// 캐릭터 아바타(멀티플레이 character 인덱스와 매칭)
-const AVATARS = [
-  { emoji: "🐶", ring: "#e8a87c" },
-  { emoji: "🦊", ring: "#e07a5f" },
-  { emoji: "🐱", ring: "#d8b48c" },
-  { emoji: "🐧", ring: "#7c9cbf" },
-  { emoji: "🦌", ring: "#c69c6d" },
-  { emoji: "🐯", ring: "#e6b450" },
-  { emoji: "🐹", ring: "#dda0a0" },
-];
-const avatarOf = (i: number) => AVATARS[((i % AVATARS.length) + AVATARS.length) % AVATARS.length];
-
-const PLAYER_RADIUS = 12;
-const SPEED = 2.6; // px / frame
-
-interface Heart {
-  x: number;
-  y: number;
-  vy: number;
-  life: number;
-}
-
-/* --------------------------------- styles -------------------------------- */
-
-const Screen = styled.div`
-  position: relative;
-  width: 100%;
-  height: 100vh;
-  overflow: hidden;
-  background: #2b2438;
-  touch-action: none;
+const GameGlobalStyle = createGlobalStyle`
+  @keyframes wa-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+  @keyframes wa-ring{0%{transform:translate(-50%,-50%) scale(.5);opacity:.9}100%{transform:translate(-50%,-50%) scale(1.5);opacity:0}}
+  @keyframes wa-blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+  @keyframes wa-floaty{0%,100%{transform:translate(-50%,-50%)}50%{transform:translate(-50%,-64%)}}
+  @keyframes wa-pop{0%{transform:scale(.7);opacity:0}60%{transform:scale(1.05)}100%{transform:scale(1);opacity:1}}
+  @keyframes wa-fadeup{0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:translateY(0)}}
+  @keyframes wa-sparkle{0%,100%{opacity:.5}50%{opacity:1}}
+  @keyframes wa-titlepulse{0%,100%{text-shadow:0 0 12px rgba(255,224,138,.5)}50%{text-shadow:0 0 22px rgba(255,224,138,.9)}}
 `;
 
-const Canvas = styled.canvas`
-  display: block;
-  width: 100%;
-  height: 100%;
-`;
+const PIXEL = "'Press Start 2P', monospace";
+const KOR = "'Galmuri11', monospace";
+const pixelImg: CSSProperties = { imageRendering: "pixelated" };
 
-const HelpCard = styled.div`
-  position: absolute;
-  left: 20px;
-  bottom: 20px;
-  z-index: 10;
-  max-width: 300px;
-  padding: 14px 18px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 16px 40px rgba(30, 20, 45, 0.28);
-  color: #4a3d2f;
-  font-family: "Cafe24Ssurround", sans-serif;
-
-  @media (max-width: 768px) {
-    left: 14px;
-    right: 14px;
-    bottom: 14px;
-    max-width: none;
-  }
-`;
-
-const HelpTitle = styled.h2`
-  margin: 0 0 6px;
-  font-size: 18px;
-  font-weight: 800;
-`;
-
-const HelpText = styled.p`
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: rgba(74, 61, 47, 0.82);
-`;
-
-const Status = styled.div<{ $on: boolean }>`
-  position: absolute;
-  top: 18px;
-  left: 18px;
-  z-index: 10;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(10px);
-  font-family: "Cafe24Ssurround", sans-serif;
-  font-size: 12px;
-  font-weight: 700;
-  color: #4a3d2f;
-
-  &::before {
-    content: "";
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: ${({ $on }) => ($on ? "#4caf7d" : "#c0392b")};
-    box-shadow: 0 0 0 3px
-      ${({ $on }) => ($on ? "rgba(76,175,125,0.25)" : "rgba(192,57,43,0.25)")};
-  }
-`;
-
-const ActionButton = styled.button`
-  position: absolute;
-  left: 50%;
-  bottom: 40px;
-  transform: translateX(-50%);
-  z-index: 20;
-  border: none;
-  border-radius: 999px;
-  padding: 14px 26px;
-  font-size: 15px;
-  font-weight: 800;
-  font-family: "Cafe24Ssurround", sans-serif;
-  color: #fff;
-  cursor: pointer;
-  background: linear-gradient(135deg, #c98e57, #a26a3a);
-  box-shadow: 0 12px 30px rgba(120, 70, 30, 0.4);
-  animation: pop 0.25s ease;
-
-  @keyframes pop {
-    from {
-      transform: translateX(-50%) scale(0.85);
-      opacity: 0;
-    }
-    to {
-      transform: translateX(-50%) scale(1);
-      opacity: 1;
-    }
-  }
-`;
-
-const Toast = styled.div`
-  position: absolute;
-  top: 24%;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
-  padding: 12px 22px;
-  border-radius: 999px;
-  background: rgba(43, 36, 56, 0.9);
-  color: #fff;
-  font-family: "Cafe24Ssurround", sans-serif;
-  font-size: 14px;
-  font-weight: 700;
-  white-space: nowrap;
-  animation: fadein 0.2s ease;
-
-  @keyframes fadein {
-    from {
-      opacity: 0;
-      transform: translate(-50%, -6px);
-    }
-    to {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-  }
-`;
+const scanline: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  pointerEvents: "none",
+  background: "repeating-linear-gradient(0deg,rgba(0,0,0,.10) 0 1px,transparent 1px 3px)",
+};
+const screenBase: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  zIndex: 50,
+  background: "#1a1430",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "40px 26px",
+  fontFamily: KOR,
+};
+const primaryBtn: CSSProperties = {
+  cursor: "pointer",
+  width: "100%",
+  maxWidth: 300,
+  background: "#6b5cff",
+  border: "3px solid #4a3ecc",
+  borderRadius: 10,
+  padding: 15,
+  textAlign: "center",
+  fontFamily: PIXEL,
+  fontSize: 12,
+  color: "#fff",
+  boxShadow: "0 5px 0 #3a2fb0",
+};
+const backLink: CSSProperties = {
+  position: "absolute",
+  left: 18,
+  top: 20,
+  zIndex: 2,
+  cursor: "pointer",
+  color: "#8a80a0",
+  fontSize: 13,
+};
 
 /* ------------------------------- component -------------------------------- */
 
 export function GatherWorldScreen() {
+  const navigate = useNavigate();
   const { player } = useGame();
-  const characterIndex = useMemo(
-    () => Math.floor(Math.random() * AVATARS.length),
-    [],
-  );
-  const { remotePlayers, connected, sendPosition } = useMultiplayer(
-    player?.nickname,
-    characterIndex,
-  );
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [showGuestbook, setShowGuestbook] = useState(false);
-  const [promptLabel, setPromptLabel] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  // ----- 이산 상태(React) -----
+  const [screen, setScreen] = useState<Screen>("intro");
+  const [playing, setPlaying] = useState(false);
+  const [avatar, setAvatar] = useState(2);
+  const [name, setName] = useState("");
+  const [modal, setModal] = useState<Modal>("none");
+  const [reward, setReward] = useState<Reward | null>(null);
+  const [collected, setCollected] = useState<Record<string, boolean>>({});
+  const [shownRewards, setShownRewards] = useState<Record<number, boolean>>({});
+  const [nearDesk, setNearDesk] = useState(false);
+  const [hasMoved, setHasMoved] = useState(false);
 
-  // rAF 루프에서 참조할 최신 값들을 ref에 미러링
-  const posRef = useRef({ ...SPAWN });
-  const facingRef = useRef(1); // 1: 오른쪽, -1: 왼쪽
-  const keysRef = useRef<Set<string>>(new Set());
-  const joyRef = useRef<JoystickInput>({ x: 0, z: 0 });
-  const remoteRef = useRef(remotePlayers);
-  const displayRef = useRef<Map<string, { x: number; y: number }>>(new Map());
-  const heartsRef = useRef<Heart[]>([]);
-  const currentInteractionRef = useRef<Interaction | null>(null);
-  const showGuestbookRef = useRef(showGuestbook);
-  const cameraRef = useRef({ x: 0, y: 0 });
-  const toastTimerRef = useRef<number | null>(null);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [wedding, setWedding] = useState<WeddingInfo | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
-    remoteRef.current = remotePlayers;
-  }, [remotePlayers]);
-  useEffect(() => {
-    showGuestbookRef.current = showGuestbook;
-    if (showGuestbook) keysRef.current.clear();
-  }, [showGuestbook]);
+  // ----- 연속 상태(ref) -----
+  const posRef = useRef({ x: 50, y: 84 });
+  const targetRef = useRef({ x: 50, y: 84 });
+  const faceRef = useRef(1);
+  const vwRef = useRef(430);
+  const vhRef = useRef(800);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 1800);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<HTMLDivElement>(null);
+  const nameTagRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const msgRef = useRef<HTMLTextAreaElement>(null);
+  const rafRef = useRef(0);
+
+  // step 루프가 읽는 미러 refs
+  const screenRef = useRef(screen);
+  const modalRef = useRef(modal);
+  const collectedRef = useRef(collected);
+  const nearDeskRef = useRef(nearDesk);
+  const shownRewardsRef = useRef(shownRewards);
+  useEffect(() => { screenRef.current = screen; }, [screen]);
+  useEffect(() => { modalRef.current = modal; }, [modal]);
+  useEffect(() => { collectedRef.current = collected; }, [collected]);
+  useEffect(() => { nearDeskRef.current = nearDesk; }, [nearDesk]);
+  useEffect(() => { shownRewardsRef.current = shownRewards; }, [shownRewards]);
+
+  const collectedCount = Object.keys(collected).filter((k) => collected[k]).length;
+  const unlockedCount = REWARDS.filter((r) => collectedCount >= r.at).length;
+
+  const camera = useCallback((pos: { x: number; y: number }, vw: number, vh: number) => {
+    const pxX = (pos.x / 100) * W;
+    const pxY = (pos.y / 100) * H;
+    let camX = vw / 2 - pxX;
+    camX = Math.min(0, Math.max(vw - W, camX));
+    let camY = vh / 2 - pxY;
+    camY = Math.min(0, Math.max(vh - H, camY));
+    return { camX, camY };
   }, []);
 
-  const triggerInteract = useCallback(() => {
-    const it = currentInteractionRef.current;
-    if (!it) return;
-    if (it.type === "guestbook") {
-      setShowGuestbook(true);
-    } else if (it.type === "couple") {
-      // 하트 파티클 발사
-      for (let i = 0; i < 14; i++) {
-        heartsRef.current.push({
-          x: COUPLE_POS.x + (Math.random() - 0.5) * 40,
-          y: COUPLE_POS.y + 10,
-          vy: 0.6 + Math.random() * 0.8,
-          life: 1,
+  const persist = useCallback(() => {
+    try {
+      localStorage.setItem(
+        KEY,
+        JSON.stringify({
+          avatar,
+          name,
+          collected: collectedRef.current,
+          playing: true,
+          shownRewards: shownRewardsRef.current,
+        }),
+      );
+    } catch { /* ignore */ }
+  }, [avatar, name]);
+
+  const measure = useCallback(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) { vwRef.current = r.width; vhRef.current = r.height; }
+  }, []);
+
+  // ----- 초기 로드(localStorage + 서버) -----
+  useEffect(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (s) {
+        setAvatar(s.avatar ?? 2);
+        setName(s.name || "");
+        setCollected(s.collected || {});
+        collectedRef.current = s.collected || {};
+        setShownRewards(s.shownRewards || {});
+        shownRewardsRef.current = s.shownRewards || {};
+        if (s.playing) { setScreen("play"); setPlaying(true); }
+      }
+    } catch { /* ignore */ }
+    setLoaded(true);
+  }, []);
+
+  // 로그인 상태인데 이름이 비어 있으면 닉네임으로 프리필
+  useEffect(() => {
+    if (loaded && !name && player?.nickname) setName(player.nickname);
+  }, [loaded, name, player?.nickname]);
+
+  const loadEntries = useCallback(() => {
+    getGuestbook()
+      .then((rows) =>
+        setEntries(
+          rows.map((r) => ({ id: r.id, name: r.authorNickname, msg: r.content, src: avatarForId(r.authorId) })),
+        ),
+      )
+      .catch(() => { /* 네트워크 실패 시 빈 목록 유지 */ });
+  }, []);
+
+  useEffect(() => {
+    loadEntries();
+    getWedding().then(setWedding).catch(() => { /* ignore */ });
+  }, [loadEntries]);
+
+  // ----- rAF 루프 -----
+  useEffect(() => {
+    measure();
+    const onResize = () => measure();
+    window.addEventListener("resize", onResize);
+
+    const updateTransforms = () => {
+      const { camX, camY } = camera(posRef.current, vwRef.current, vhRef.current);
+      if (worldRef.current) worldRef.current.style.transform = `translate(${camX}px,${camY}px)`;
+      const p = playerRef.current;
+      if (p) {
+        p.style.left = posRef.current.x + "%";
+        p.style.top = posRef.current.y + "%";
+        p.style.transform = `translate(-50%,-72%) scaleX(${faceRef.current})`;
+      }
+      const nt = nameTagRef.current;
+      if (nt) {
+        nt.style.left = posRef.current.x + "%";
+        nt.style.top = posRef.current.y + 3 + "%";
+      }
+    };
+
+    const step = () => {
+      if (screenRef.current === "play" && modalRef.current === "none") {
+        const pos = posRef.current;
+        const tgt = targetRef.current;
+        const pxX = (pos.x / 100) * W, pxY = (pos.y / 100) * H;
+        const tpxX = (tgt.x / 100) * W, tpxY = (tgt.y / 100) * H;
+        const dx = tpxX - pxX, dy = tpxY - pxY;
+        const d = Math.hypot(dx, dy);
+        if (d > 3) {
+          pos.x = (pxX + (dx / d) * SP) / W * 100;
+          pos.y = (pyStep(pxY, dy, d)) / H * 100;
+          if (dx < -2) faceRef.current = -1;
+          else if (dx > 2) faceRef.current = 1;
+        }
+
+        // 하트 수집
+        const npx = (pos.x / 100) * W, npy = (pos.y / 100) * H;
+        let changed = false;
+        HEARTS.forEach((h) => {
+          if (!collectedRef.current[h.id] &&
+            Math.hypot(npx - (h.x / 100) * W, npy - (h.y / 100) * H) < 26) {
+            collectedRef.current[h.id] = true;
+            changed = true;
+          }
         });
+        if (changed) {
+          const nc = { ...collectedRef.current };
+          setCollected(nc);
+          const count = Object.keys(nc).filter((k) => nc[k]).length;
+          const due = REWARDS.find((r) => count >= r.at && !shownRewardsRef.current[r.at]);
+          if (due) {
+            const sr = { ...shownRewardsRef.current, [due.at]: true };
+            shownRewardsRef.current = sr;
+            setShownRewards(sr);
+            setReward(due);
+            setModal("reward");
+            modalRef.current = "reward";
+          }
+          persist();
+        }
+
+        // 방명록 데스크 근접
+        const nd = Math.hypot(npx - (DESK.x / 100) * W, npy - (DESK.y / 100) * H) < 90;
+        if (nd !== nearDeskRef.current) { nearDeskRef.current = nd; setNearDesk(nd); }
+
+        updateTransforms();
       }
-      showToast("💐 축하 인사를 전했어요!");
-    } else if (it.type === "photo") {
-      showToast("📸 찰칵! 멋진 하객이네요");
+      rafRef.current = requestAnimationFrame(step);
+    };
+
+    updateTransforms();
+    rafRef.current = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [camera, measure, persist]);
+
+  // ----- 핸들러 -----
+  const onTap = useCallback((e: React.MouseEvent) => {
+    if (screenRef.current !== "play" || modalRef.current !== "none") return;
+    const el = viewportRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const { camX, camY } = camera(posRef.current, vwRef.current, vhRef.current);
+    const worldPxX = e.clientX - r.left - camX;
+    const worldPxY = e.clientY - r.top - camY;
+    targetRef.current = {
+      x: Math.max(4, Math.min(96, (worldPxX / W) * 100)),
+      y: Math.max(4, Math.min(96, (worldPxY / H) * 100)),
+    };
+    if (!hasMoved) setHasMoved(true);
+  }, [camera, hasMoved]);
+
+  const goSelect = useCallback(() => {
+    const nm = (nameInputRef.current?.value || "").trim();
+    setName(nm);
+    setScreen("select");
+  }, []);
+
+  const pickAvatar = useCallback((i: number) => {
+    if (LOCKED[i]) return;
+    setAvatar(i);
+  }, []);
+
+  const startGame = useCallback(() => {
+    setScreen("play");
+    setPlaying(true);
+    setTimeout(() => { measure(); persist(); }, 0);
+  }, [measure, persist]);
+
+  const submitEntry = useCallback(async () => {
+    const msg = (msgRef.current?.value || "").trim();
+    if (!msg) return;
+    if (!player) { navigate("/login"); return; }
+    setSubmitting(true);
+    try {
+      await createGuestbook(msg);
+      if (msgRef.current) msgRef.current.value = "";
+      loadEntries();
+    } catch { /* ignore */ }
+    finally { setSubmitting(false); }
+  }, [player, navigate, loadEntries]);
+
+  const stop = useCallback((e: React.MouseEvent) => e.stopPropagation(), []);
+
+  // ----- 파생 표시값 -----
+  const groom = wedding?.groomName || "김주용";
+  const bride = wedding?.brideName || "이혜원";
+  const gallery = wedding?.gallery ?? [];
+  const dateVenue = useMemo(() => {
+    let dateStr = "2027.04.11";
+    if (wedding?.weddingDate) {
+      const d = new Date(wedding.weddingDate);
+      if (!isNaN(d.getTime())) {
+        const p = new Intl.DateTimeFormat("en-CA", {
+          timeZone: wedding.timezone || "Asia/Seoul",
+          year: "numeric", month: "2-digit", day: "2-digit",
+        }).formatToParts(d);
+        const get = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+        dateStr = `${get("year")}.${get("month")}.${get("day")}`;
+      }
     }
-  }, [showToast]);
+    const venue = (wedding?.venue?.name || "THE BERG").toUpperCase();
+    return { dateStr, venue };
+  }, [wedding]);
 
-  const triggerInteractRef = useRef(triggerInteract);
-  useEffect(() => {
-    triggerInteractRef.current = triggerInteract;
-  }, [triggerInteract]);
-
-  const handleJoystick = useCallback((input: JoystickInput) => {
-    joyRef.current = input;
-  }, []);
-
-  // 키보드 입력
-  useEffect(() => {
-    const isTextField = () => {
-      const el = document.activeElement;
-      return (
-        el instanceof HTMLInputElement ||
-        el instanceof HTMLTextAreaElement ||
-        (el instanceof HTMLElement && el.isContentEditable)
-      );
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (showGuestbookRef.current || isTextField()) return;
-      const k = e.key.toLowerCase();
-      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
-        e.preventDefault();
-      }
-      if (k === " " || k === "enter") {
-        triggerInteractRef.current();
-        return;
-      }
-      keysRef.current.add(k);
-    };
-    const onKeyUp = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
-    const clear = () => keysRef.current.clear();
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", clear);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", clear);
-    };
-  }, []);
-
-  // 렌더 루프
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let raf = 0;
-    let dpr = 1;
-    let viewW = 0;
-    let viewH = 0;
-    let lastSent = 0;
-
-    const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      viewW = canvas.clientWidth;
-      viewH = canvas.clientHeight;
-      canvas.width = Math.round(viewW * dpr);
-      canvas.height = Math.round(viewH * dpr);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-
-    const moveAxis = (nx: number, ny: number) => {
-      const pos = posRef.current;
-      // X축
-      const tryX = pos.x + nx;
-      if (
-        !isSolidPx(tryX - PLAYER_RADIUS, pos.y) &&
-        !isSolidPx(tryX + PLAYER_RADIUS, pos.y) &&
-        !isSolidPx(tryX - PLAYER_RADIUS, pos.y - PLAYER_RADIUS) &&
-        !isSolidPx(tryX + PLAYER_RADIUS, pos.y - PLAYER_RADIUS)
-      ) {
-        pos.x = tryX;
-      }
-      // Y축
-      const tryY = pos.y + ny;
-      if (
-        !isSolidPx(pos.x - PLAYER_RADIUS, tryY) &&
-        !isSolidPx(pos.x + PLAYER_RADIUS, tryY) &&
-        !isSolidPx(pos.x - PLAYER_RADIUS, tryY - PLAYER_RADIUS) &&
-        !isSolidPx(pos.x + PLAYER_RADIUS, tryY - PLAYER_RADIUS)
-      ) {
-        pos.y = tryY;
-      }
-    };
-
-    const clampCam = (target: number, view: number, world: number) => {
-      if (world <= view) return (world - view) / 2; // 맵이 화면보다 작으면 가운데
-      return Math.max(0, Math.min(target, world - view));
-    };
-
-    const drawFloor = () => {
-      for (let r = 0; r < MAP_H; r++) {
-        for (let c = 0; c < MAP_W; c++) {
-          const ch = MAP[r][c];
-          const x = c * TILE;
-          const y = r * TILE;
-          if (ch === "#") {
-            ctx.fillStyle = "#6f5b7e";
-            ctx.fillRect(x, y, TILE, TILE);
-            ctx.fillStyle = "#8a739b";
-            ctx.fillRect(x, y, TILE, 6);
-          } else if (ch === "=") {
-            ctx.fillStyle = "#b5455a";
-            ctx.fillRect(x, y, TILE, TILE);
-            ctx.fillStyle = "rgba(255,255,255,0.08)";
-            ctx.fillRect(x + 4, y, 2, TILE);
-            ctx.fillRect(x + TILE - 6, y, 2, TILE);
-          } else if (ch === "A") {
-            ctx.fillStyle = "#efe2c4";
-            ctx.fillRect(x, y, TILE, TILE);
-          } else {
-            // 마룻바닥 체커
-            ctx.fillStyle = (r + c) % 2 === 0 ? "#efe6d6" : "#e7dcc7";
-            ctx.fillRect(x, y, TILE, TILE);
-          }
-        }
-      }
-    };
-
-    const drawDecor = () => {
-      for (let r = 0; r < MAP_H; r++) {
-        for (let c = 0; c < MAP_W; c++) {
-          const ch = MAP[r][c];
-          const cx = c * TILE + TILE / 2;
-          const cy = r * TILE + TILE / 2;
-          if (ch === "o") {
-            // 하객석 의자
-            ctx.fillStyle = "#a9805a";
-            roundRect(ctx, cx - 12, cy - 8, 24, 16, 4);
-            ctx.fill();
-            ctx.fillStyle = "#8a6543";
-            roundRect(ctx, cx - 12, cy - 12, 24, 6, 3);
-            ctx.fill();
-          } else if (ch === "H") {
-            // 아치 기둥
-            ctx.fillStyle = "#d9c7a0";
-            roundRect(ctx, cx - 7, cy - 16, 14, 34, 6);
-            ctx.fill();
-            ctx.font = "18px serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText("🌸", cx, cy - 12);
-          } else if (ch === "*") {
-            emoji(ctx, "🪴", cx, cy, 26);
-          } else if (ch === "p") {
-            emoji(ctx, "🖼️", cx, cy, 26);
-          } else if (ch === "G") {
-            // 방명록 이젤
-            ctx.fillStyle = "#7a5a3a";
-            ctx.fillRect(cx - 2, cy - 4, 4, 20);
-            emoji(ctx, "📖", cx, cy - 6, 24);
-          }
-        }
-      }
-    };
-
-    const drawInteractionGlow = () => {
-      const it = currentInteractionRef.current;
-      if (!it) return;
-      const t = (Date.now() % 1200) / 1200;
-      const pulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 2);
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 214, 120, ${0.35 + pulse * 0.4})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(it.x, it.y, it.radius - 6 + pulse * 4, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    const drawCouple = () => {
-      emoji(ctx, "🤵", COUPLE_POS.x - 12, COUPLE_POS.y, 30);
-      emoji(ctx, "👰", COUPLE_POS.x + 12, COUPLE_POS.y, 30);
-      const bob = Math.sin(Date.now() / 400) * 2;
-      emoji(ctx, "💍", COUPLE_POS.x, COUPLE_POS.y - 26 + bob, 18);
-    };
-
-    const drawHearts = () => {
-      const hearts = heartsRef.current;
-      for (let i = hearts.length - 1; i >= 0; i--) {
-        const h = hearts[i];
-        h.y -= h.vy;
-        h.life -= 0.012;
-        if (h.life <= 0) {
-          hearts.splice(i, 1);
-          continue;
-        }
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, h.life);
-        emoji(ctx, "❤️", h.x, h.y, 16);
-        ctx.restore();
-      }
-    };
-
-    const drawAvatar = (
-      x: number,
-      y: number,
-      idx: number,
-      name: string,
-      isSelf: boolean,
-      facing: number,
-    ) => {
-      // 그림자
-      ctx.fillStyle = "rgba(0,0,0,0.18)";
-      ctx.beginPath();
-      ctx.ellipse(x, y + 12, 14, 5, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      const av = avatarOf(idx);
-      // 몸통 링
-      ctx.beginPath();
-      ctx.arc(x, y, 15, 0, Math.PI * 2);
-      ctx.fillStyle = av.ring;
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = isSelf ? "#fff" : "rgba(255,255,255,0.7)";
-      ctx.stroke();
-
-      // 캐릭터 이모지 (바라보는 방향으로 좌우 반전)
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(facing, 1);
-      emoji(ctx, av.emoji, 0, 0, 20);
-      ctx.restore();
-
-      // 이름표
-      ctx.font =
-        "700 11px 'Cafe24Ssurround', system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const w = ctx.measureText(name).width + 14;
-      ctx.fillStyle = isSelf ? "rgba(162,106,58,0.95)" : "rgba(43,36,56,0.82)";
-      roundRect(ctx, x - w / 2, y - 34, w, 17, 8);
-      ctx.fill();
-      ctx.fillStyle = "#fff";
-      ctx.fillText(name, x, y - 25);
-    };
-
-    const loop = () => {
-      // ----- 입력 -> 이동 -----
-      let dx = 0;
-      let dy = 0;
-      const keys = keysRef.current;
-      if (keys.has("w") || keys.has("arrowup")) dy -= 1;
-      if (keys.has("s") || keys.has("arrowdown")) dy += 1;
-      if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
-      if (keys.has("d") || keys.has("arrowright")) dx += 1;
-      dx += joyRef.current.x;
-      dy += joyRef.current.z;
-
-      const mag = Math.hypot(dx, dy);
-      let moving = false;
-      if (mag > 0.15 && !showGuestbookRef.current) {
-        dx /= mag || 1;
-        dy /= mag || 1;
-        moveAxis(dx * SPEED, dy * SPEED);
-        moving = true;
-        if (dx > 0.1) facingRef.current = 1;
-        else if (dx < -0.1) facingRef.current = -1;
-      }
-
-      const pos = posRef.current;
-
-      // ----- 상호작용 감지 -----
-      let nearest: Interaction | null = null;
-      let nearestD = Infinity;
-      for (const it of INTERACTIONS) {
-        const d = Math.hypot(pos.x - it.x, pos.y - it.y);
-        if (d < it.radius && d < nearestD) {
-          nearest = it;
-          nearestD = d;
-        }
-      }
-      if (nearest !== currentInteractionRef.current) {
-        currentInteractionRef.current = nearest;
-        setPromptLabel(nearest ? nearest.label : null);
-      }
-
-      // ----- 위치 전송 (throttle) -----
-      const now = Date.now();
-      if (now - lastSent > 90) {
-        lastSent = now;
-        sendPosition(pos.x, 0, pos.y, 0, moving ? "walk" : "idle");
-      }
-
-      // ----- 카메라 -----
-      const cam = cameraRef.current;
-      cam.x = clampCam(pos.x - viewW / 2, viewW, WORLD_W);
-      cam.y = clampCam(pos.y - viewH / 2, viewH, WORLD_H);
-
-      // ----- 렌더 -----
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, viewW, viewH);
-      ctx.save();
-      ctx.translate(-cam.x, -cam.y);
-
-      drawFloor();
-      drawInteractionGlow();
-      drawDecor();
-      drawCouple();
-
-      // 원격 플레이어 (부드러운 보간)
-      const remotes = remoteRef.current;
-      const seen = new Set<string>();
-      remotes.forEach((rp, key) => {
-        seen.add(key);
-        const tx = Math.max(TILE, Math.min(rp.x, WORLD_W - TILE));
-        const ty = Math.max(TILE, Math.min(rp.z, WORLD_H - TILE));
-        let disp = displayRef.current.get(key);
-        if (!disp) {
-          disp = { x: tx, y: ty };
-          displayRef.current.set(key, disp);
-        }
-        disp.x += (tx - disp.x) * 0.25;
-        disp.y += (ty - disp.y) * 0.25;
-        drawAvatar(disp.x, disp.y, rp.character, rp.nickname || "손님", false, 1);
-      });
-      for (const key of [...displayRef.current.keys()]) {
-        if (!seen.has(key)) displayRef.current.delete(key);
-      }
-
-      // 내 캐릭터
-      drawAvatar(
-        pos.x,
-        pos.y,
-        characterIndex,
-        player?.nickname ?? "나",
-        true,
-        facingRef.current,
-      );
-
-      drawHearts();
-      ctx.restore();
-
-      raf = requestAnimationFrame(loop);
-    };
-
-    raf = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
-    };
-  }, [characterIndex, player?.nickname, sendPosition]);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    };
-  }, []);
+  const { camX: initCamX, camY: initCamY } = camera(posRef.current, vwRef.current, vhRef.current);
+  const playerSrc = AVATARS[avatar];
+  const hiddenPhoto = gallery.length ? gallery[gallery.length - 1].url : null;
 
   return (
-    <Screen>
-      <Canvas ref={canvasRef} />
+    <div style={{ width: "100%", height: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", background: "radial-gradient(circle at 50% 0%,#1a1430,#0d0a16)", fontFamily: KOR }}>
+      <GameGlobalStyle />
+      <div ref={viewportRef} style={{ position: "relative", width: "min(100vw,430px)", height: "100dvh", maxHeight: "min(100dvh,932px)", overflow: "hidden", background: "#16121f", boxShadow: "0 0 60px rgba(0,0,0,.6)" }}>
 
-      <Status $on={connected}>{connected ? "실시간 접속됨" : "연결 중…"}</Status>
+        {/* ===== GAME WORLD ===== */}
+        <div onClick={onTap} style={{ position: "absolute", inset: 0, overflow: "hidden", cursor: "pointer", background: "#0d0a16" }}>
+          <div ref={worldRef} style={{ position: "absolute", left: 0, top: 0, width: W, height: H, transform: `translate(${initCamX}px,${initCamY}px)`, background: "#ece7df", backgroundImage: "repeating-linear-gradient(45deg,rgba(255,255,255,.5) 0 2px,transparent 2px 15px),repeating-linear-gradient(-45deg,rgba(180,168,150,.16) 0 2px,transparent 2px 15px)" }}>
 
-      <HelpCard>
-        <HelpTitle>💒 웨딩홀에 오신 걸 환영해요</HelpTitle>
-        <HelpText>
-          방향키 / WASD 또는 조이스틱으로 이동하세요. 신랑신부 제단, 방명록,
-          포토존에 다가가면 상호작용할 수 있어요.
-        </HelpText>
-      </HelpCard>
+            {/* stage */}
+            <div style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "9%", background: "linear-gradient(#f7f5f0,#e9e4da)", borderBottom: "3px solid #d5ccbc" }} />
+            <div style={{ position: "absolute", left: 8, top: "calc(9% - 8px)", width: "100%", height: 12, background: "radial-gradient(circle at 22px 6px,#7fae6a 6px,transparent 7px),radial-gradient(circle at 80px 3px,#5f9247 7px,transparent 8px),radial-gradient(circle at 150px 6px,#8fbf6e 6px,transparent 7px),radial-gradient(circle at 230px 3px,#6ba055 7px,transparent 8px),radial-gradient(circle at 320px 6px,#7fae6a 6px,transparent 7px),radial-gradient(circle at 420px 4px,#5f9247 7px,transparent 8px),radial-gradient(circle at 520px 6px,#8fbf6e 6px,transparent 7px),radial-gradient(circle at 600px 4px,#6ba055 7px,transparent 8px)" }} />
+            <div style={{ position: "absolute", left: "calc(50% - 58px)", top: 16, width: 36, height: 44, background: "linear-gradient(#fff,#f0ede6)", border: "3px solid #d5ccbc", borderBottom: "none", borderRadius: "18px 18px 0 0" }} />
+            <div style={{ position: "absolute", left: "calc(50% - 18px)", top: 10, width: 36, height: 50, background: "linear-gradient(#fff,#f0ede6)", border: "3px solid #d5ccbc", borderBottom: "none", borderRadius: "18px 18px 0 0" }} />
+            <div style={{ position: "absolute", left: "calc(50% + 22px)", top: 16, width: 36, height: 44, background: "linear-gradient(#fff,#f0ede6)", border: "3px solid #d5ccbc", borderBottom: "none", borderRadius: "18px 18px 0 0" }} />
+            <div style={{ position: "absolute", left: 26, top: 24, width: 58, height: 46, border: "3px solid #fff", borderRadius: 4, background: "linear-gradient(#cfe6c4,#a9d29a)", boxShadow: "0 2px 6px rgba(90,110,80,.3)", overflow: "hidden" }}>
+              <div style={{ position: "absolute", left: 0, bottom: 0, width: "100%", height: 15, background: "#8fbf6e" }} />
+              <div style={{ position: "absolute", left: 18, top: 9, color: "#fff", fontSize: 14 }}>♥</div>
+            </div>
+            <div style={{ position: "absolute", left: "calc(50% - 9px)", top: 72, width: 18, height: 22, background: "linear-gradient(#fff,#e6e0d4)", border: "2px solid #ccc3b2", borderRadius: 3 }} />
+            <img src={groomUrl} alt="" style={{ position: "absolute", left: "calc(50% - 34px)", top: 48, width: 38, animation: "wa-bob 2.6s ease-in-out infinite", ...pixelImg }} />
+            <img src={brideUrl} alt="" style={{ position: "absolute", left: "calc(50% + 2px)", top: 48, width: 38, animation: "wa-bob 2.6s ease-in-out infinite .4s", ...pixelImg }} />
 
-      {promptLabel && (
-        <ActionButton type="button" onClick={triggerInteract}>
-          {promptLabel}
-        </ActionButton>
-      )}
+            {/* aisle */}
+            <div style={{ position: "absolute", left: "50%", top: "9%", transform: "translateX(-50%)", width: "24%", height: "91%", background: "linear-gradient(#fdfcfa,#f3f0ea)", borderRadius: "44px 44px 0 0", boxShadow: "0 0 0 2px rgba(255,255,255,.6)" }} />
+            <div style={{ position: "absolute", left: "calc(50% - 14%)", top: "9%", width: 8, height: "86%", borderRadius: 6, background: "repeating-linear-gradient(0deg,#ffffff 0 5px,#bcd7a4 5px 9px,#ffffff 9px 13px,#7fae6a 13px 17px)" }} />
+            <div style={{ position: "absolute", left: "calc(50% + 14%)", top: "9%", width: 8, height: "86%", borderRadius: 6, background: "repeating-linear-gradient(0deg,#7fae6a 0 4px,#ffffff 4px 8px,#bcd7a4 8px 12px,#ffffff 12px 16px)" }} />
 
-      {toast && <Toast>{toast}</Toast>}
+            {/* banquet tables */}
+            {tablesP.map((t, i) => (
+              <div key={"tb" + i} style={{ position: "absolute", left: t.l, top: t.t, transform: "translate(-50%,-50%)" }}>
+                <div style={{ position: "absolute", left: -7, top: 16, width: 11, height: 15, borderRadius: 4, background: "rgba(206,218,230,.6)", border: "1px solid #ced7e0" }} />
+                <div style={{ position: "absolute", left: 46, top: 16, width: 11, height: 15, borderRadius: 4, background: "rgba(206,218,230,.6)", border: "1px solid #ced7e0" }} />
+                <div style={{ position: "absolute", left: 19, top: -6, width: 15, height: 11, borderRadius: 4, background: "rgba(206,218,230,.6)", border: "1px solid #ced7e0" }} />
+                <div style={{ position: "absolute", left: 19, top: 45, width: 15, height: 11, borderRadius: 4, background: "rgba(206,218,230,.6)", border: "1px solid #ced7e0" }} />
+                <div style={{ width: 50, height: 50, borderRadius: "50%", background: "radial-gradient(circle at 38% 32%,#fdfcf9,#d7d0c5)", border: "2px solid #c2bbaf", boxShadow: "0 0 0 3px rgba(255,255,255,.45)" }} />
+                <div style={{ position: "absolute", left: 18, top: 15, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 0 0 3px #cfe3c2,4px -3px 0 #eafae0,-3px 3px 0 #dff2d2" }} />
+              </div>
+            ))}
 
-      <VirtualJoystick onMove={handleJoystick} />
+            {/* ceremony chairs */}
+            {ceremonyP.map((c, i) => (
+              <div key={"ch" + i} style={{ position: "absolute", left: c.l, top: c.t, transform: "translate(-50%,-50%)", width: 14, height: 16, borderRadius: "5px 5px 3px 3px", background: "rgba(214,224,234,.55)", border: "1px solid #cdd6df" }} />
+            ))}
 
-      {showGuestbook && <GuestbookModal onClose={() => setShowGuestbook(false)} />}
-    </Screen>
+            {/* photo wall */}
+            <div style={{ position: "absolute", left: "84%", top: "88%", transform: "translate(-50%,-50%)", width: 64, height: 52, background: "#f6f3ec", border: "3px solid #cfc6b4", borderRadius: 6, display: "flex", gap: 3, padding: 5 }}>
+              <div style={{ flex: 1, background: "linear-gradient(#cfe6c4,#a9d29a)", borderRadius: 3 }} />
+              <div style={{ flex: 1, background: "linear-gradient(#f0d0dc,#e5a9bd)", borderRadius: 3 }} />
+            </div>
+
+            {/* trees */}
+            {treesP.map((g, i) => (
+              <div key={"tr" + i} style={{ position: "absolute", left: g.l, top: g.t, transform: "translate(-50%,-50%)", width: g.s, height: g.s, borderRadius: "50%", background: "radial-gradient(circle at 38% 32%,#a6d488,#6ba055 60%,#4f8038)", boxShadow: "inset -3px -4px 0 rgba(40,70,30,.3),0 3px 6px rgba(60,90,50,.25)" }} />
+            ))}
+
+            {/* chandeliers */}
+            {chandP.map((h, i) => (
+              <div key={"cd" + i} style={{ position: "absolute", left: h.l, top: h.t, transform: "translate(-50%,-50%)", pointerEvents: "none", opacity: 0.6, animation: "wa-sparkle 3s ease-in-out infinite" }}>
+                <div style={{ width: 14, height: 14, transform: "rotate(45deg)", background: "linear-gradient(135deg,#fff,#cfe0ef)", border: "1px solid rgba(255,255,255,.9)", boxShadow: "0 0 10px rgba(210,232,250,.9)" }} />
+              </div>
+            ))}
+
+            {/* waterfalls */}
+            <div style={{ position: "absolute", right: 0, top: "9%", width: 14, height: "82%", background: "linear-gradient(90deg,#cfe6f0,#eaf7fb)", backgroundImage: "repeating-linear-gradient(0deg,rgba(255,255,255,.6) 0 3px,transparent 3px 8px)" }} />
+            <div style={{ position: "absolute", left: 0, top: "9%", width: 14, height: "82%", background: "linear-gradient(90deg,#eaf7fb,#cfe6f0)", backgroundImage: "repeating-linear-gradient(0deg,rgba(255,255,255,.6) 0 3px,transparent 3px 8px)" }} />
+
+            {/* guestbook desk */}
+            <div style={{ position: "absolute", left: "16%", top: "90%", transform: "translate(-50%,-50%)", pointerEvents: "none" }}>
+              <div style={{ position: "absolute", left: -33, top: -2, width: 66, height: 30, background: "linear-gradient(#f6f3ec,#e4ddd0)", border: "3px solid #cfc6b4", borderRadius: 5 }} />
+              <div style={{ position: "absolute", left: -19, top: -26, width: 38, height: 24, background: "#fffdf7", border: "3px solid #cfc6b4", borderRadius: 3 }} />
+              <div style={{ position: "absolute", left: -2, top: -26, width: 6, height: 24, background: "#ff7fae" }} />
+              <div style={{ position: "absolute", left: -48, top: -6, width: 50, height: 50, borderRadius: "50%", border: "3px solid #ffe08a", animation: "wa-ring 1.6s ease-out infinite" }} />
+            </div>
+
+            {/* collectible hearts */}
+            {HEARTS.map((h) => (!collected[h.id] && (
+              <div key={h.id} style={{ position: "absolute", left: h.x + "%", top: h.y + "%", transform: "translate(-50%,-50%)", color: "#ff5c8a", fontSize: 26, textShadow: "0 0 10px rgba(255,92,138,.5)", animation: "wa-floaty 2s ease-in-out infinite", pointerEvents: "none", zIndex: 14 }}>♥</div>
+            )))}
+
+            {/* player */}
+            <div ref={playerRef} style={{ position: "absolute", left: "50%", top: "84%", transform: "translate(-50%,-72%) scaleX(1)", zIndex: 20, width: 46, pointerEvents: "none" }}>
+              <div style={{ position: "absolute", left: "50%", top: "64%", transform: "translate(-50%,-50%)", width: 44, height: 44, borderRadius: "50%", border: "3px solid rgba(107,92,255,.7)", animation: "wa-ring 1.5s ease-out infinite" }} />
+              <img src={playerSrc} alt="" style={{ width: "100%", position: "relative", animation: "wa-bob 1s steps(2) infinite", ...pixelImg }} />
+            </div>
+            <div ref={nameTagRef} style={{ position: "absolute", left: "50%", top: "87%", transform: "translate(-50%,0)", zIndex: 21, background: "#6b5cff", color: "#fff", fontSize: 10, padding: "2px 7px", borderRadius: 5, whiteSpace: "nowrap", pointerEvents: "none" }}>{name || "나"}</div>
+          </div>
+        </div>
+
+        {/* ===== HUD ===== */}
+        <div style={{ position: "absolute", left: 0, top: 0, width: "100%", padding: "14px 12px 26px", background: "linear-gradient(#16121f,rgba(22,18,31,.55),transparent)", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, zIndex: 30, pointerEvents: "none" }}>
+          <div onClick={() => navigate("/")} title="청첩장으로" style={{ display: "flex", flexDirection: "column", gap: 3, pointerEvents: "auto", cursor: "pointer" }}>
+            <span style={{ fontSize: 13, color: "#f4ecd8" }}>{groom} <span style={{ color: "#ff7fae" }}>♥</span> {bride}</span>
+            <span style={{ fontFamily: PIXEL, fontSize: 7, color: "#b7aecb" }}>{dateVenue.dateStr} {dateVenue.venue}</span>
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", pointerEvents: "auto" }}>
+            <span style={{ fontFamily: PIXEL, fontSize: 9, color: "#ffe08a", background: "rgba(22,18,31,.7)", padding: "7px 7px", borderRadius: 6, border: "2px solid #3a2f5e" }}>♥{collectedCount}/{HEARTS.length}</span>
+            <div onClick={(e) => { stop(e); setModal("rewards"); }} style={{ cursor: "pointer", background: "#221a3a", border: "2px solid #6b5cff", color: "#c9beff", fontSize: 11, padding: "7px 8px", borderRadius: 6, boxShadow: "0 3px 0 #2a2246" }}>보상 {unlockedCount}/{REWARDS.length}</div>
+            <div onClick={(e) => { stop(e); setModal("gallery"); }} style={{ cursor: "pointer", background: "#6b5cff", border: "2px solid #4a3ecc", color: "#fff", fontSize: 11, padding: "7px 8px", borderRadius: 6, boxShadow: "0 3px 0 #3a2fb0" }}>갤러리</div>
+          </div>
+        </div>
+
+        {/* desk action button */}
+        {playing && nearDesk && modal === "none" && (
+          <div onClick={(e) => { stop(e); setModal("guestbook"); }} style={{ position: "absolute", left: "50%", bottom: 32, transform: "translateX(-50%)", zIndex: 30, cursor: "pointer", background: "#ffe08a", border: "3px solid #d9b84a", color: "#3a2a12", fontFamily: PIXEL, fontSize: 11, padding: "13px 18px", borderRadius: 10, boxShadow: "0 5px 0 #c9a63a", animation: "wa-pop .3s ease-out" }}>✎ 방명록 남기기</div>
+        )}
+
+        {/* move hint */}
+        {playing && !hasMoved && modal === "none" && (
+          <div style={{ position: "absolute", left: "50%", bottom: 34, transform: "translateX(-50%)", zIndex: 25, background: "rgba(22,18,31,.85)", color: "#f4ecd8", fontSize: 12, padding: "9px 14px", borderRadius: 8, pointerEvents: "none", animation: "wa-blink 1.4s steps(1) infinite" }}>▶ 화면을 탭해서 이동하세요</div>
+        )}
+
+        {/* ===== INTRO ===== */}
+        {screen === "intro" && (
+          <div style={{ ...screenBase, overflowY: "auto" }}>
+            <div style={{ position: "absolute", inset: 0, background: "radial-gradient(circle at 50% 22%,rgba(107,92,255,.28),transparent 60%)", pointerEvents: "none" }} />
+            <div style={scanline} />
+            <div onClick={() => navigate("/")} style={{ ...backLink }}>‹ 청첩장</div>
+            <div style={{ fontFamily: PIXEL, fontSize: 8, color: "#6b5cff", letterSpacing: 2, zIndex: 1 }}>{dateVenue.dateStr}</div>
+            <div style={{ fontFamily: PIXEL, fontSize: 20, color: "#ffe08a", textAlign: "center", lineHeight: 1.7, marginTop: 16, zIndex: 1, animation: "wa-titlepulse 2.4s ease-in-out infinite" }}>WEDDING<br />ARCADE</div>
+            <p style={{ color: "#f4ecd8", fontSize: 16, marginTop: 20, textAlign: "center", zIndex: 1, lineHeight: 1.6 }}>{groom} <span style={{ color: "#ff7fae" }}>♥</span> {bride}</p>
+            <div style={{ display: "flex", gap: 6, marginTop: 22, zIndex: 1, animation: "wa-pop .5s ease-out" }}>
+              <img src={groomUrl} alt="" style={{ width: 52, animation: "wa-bob 1.1s steps(2) infinite", ...pixelImg }} />
+              <img src={brideUrl} alt="" style={{ width: 52, animation: "wa-bob 1.1s steps(2) infinite .3s", ...pixelImg }} />
+            </div>
+            <div style={{ marginTop: 24, zIndex: 1, background: "rgba(34,26,58,.7)", border: "2px solid #3a2f5e", borderRadius: 12, padding: "14px 16px", maxWidth: 300, display: "flex", flexDirection: "column", gap: 9 }}>
+              <div style={{ display: "flex", gap: 9, alignItems: "center" }}><span style={{ color: "#ff5c8a", fontSize: 15 }}>♥</span><span style={{ color: "#c8bfe0", fontSize: 12 }}>가든홀을 돌아다니며 하트를 모아요</span></div>
+              <div style={{ display: "flex", gap: 9, alignItems: "center" }}><span style={{ color: "#ffe08a", fontSize: 15 }}>✎</span><span style={{ color: "#c8bfe0", fontSize: 12 }}>방명록에 축하 메시지를 남겨요</span></div>
+              <div style={{ display: "flex", gap: 9, alignItems: "center" }}><span style={{ color: "#8fbf6e", fontSize: 15 }}>★</span><span style={{ color: "#c8bfe0", fontSize: 12 }}>하트를 모으면 특별한 보상이 열려요</span></div>
+            </div>
+            <div onClick={() => setScreen("name")} style={{ ...primaryBtn, marginTop: 26, zIndex: 1, padding: 16 }}>▶ 입장하기</div>
+            <div style={{ marginTop: 14, zIndex: 1, fontFamily: PIXEL, fontSize: 8, color: "#8a80a0", animation: "wa-blink 1.4s steps(1) infinite" }}>PRESS TO START</div>
+          </div>
+        )}
+
+        {/* ===== NAME ===== */}
+        {screen === "name" && (
+          <div style={screenBase}>
+            <div style={{ position: "absolute", inset: 0, background: "radial-gradient(circle at 50% 30%,rgba(107,92,255,.22),transparent 60%)", pointerEvents: "none" }} />
+            <div style={scanline} />
+            <div onClick={() => setScreen("intro")} style={backLink}>‹ 뒤로</div>
+            <div style={{ fontFamily: PIXEL, fontSize: 12, color: "#ffe08a", zIndex: 1, textAlign: "center", lineHeight: 1.8 }}>ENTER<br />YOUR NAME</div>
+            <p style={{ color: "#c8bfe0", fontSize: 14, marginTop: 18, textAlign: "center", zIndex: 1, lineHeight: 1.6 }}>신랑신부에게 보일<br />닉네임을 입력해 주세요</p>
+            <div style={{ position: "relative", marginTop: 26, zIndex: 1, animation: "wa-pop .4s ease-out" }}>
+              <img src={AVATARS[avatar]} alt="" style={{ width: 72, display: "block", animation: "wa-bob 1s steps(2) infinite", ...pixelImg }} />
+            </div>
+            <input ref={nameInputRef} defaultValue={name} placeholder="예: 김철수, 신부친구 지은" maxLength={10} style={{ marginTop: 26, zIndex: 1, width: "100%", maxWidth: 300, background: "#221a3a", border: "2px solid #3a2f5e", borderRadius: 10, padding: 14, color: "#fff", fontSize: 15, textAlign: "center", outline: "none", fontFamily: KOR }} />
+            <div onClick={goSelect} style={{ ...primaryBtn, marginTop: 16, zIndex: 1 }}>▶ 다음</div>
+          </div>
+        )}
+
+        {/* ===== AVATAR SELECT ===== */}
+        {screen === "select" && (
+          <div style={{ ...screenBase, justifyContent: "flex-start", padding: "52px 22px 24px", overflowY: "auto" }}>
+            <div style={{ position: "absolute", inset: 0, background: "radial-gradient(circle at 50% 20%,rgba(107,92,255,.24),transparent 60%)", pointerEvents: "none" }} />
+            <div style={scanline} />
+            <div onClick={() => setScreen("name")} style={backLink}>‹ 뒤로</div>
+            <div style={{ fontFamily: PIXEL, fontSize: 12, color: "#ffe08a", textAlign: "center", zIndex: 1 }}>PLAYER SELECT</div>
+            <div style={{ position: "relative", marginTop: 18, zIndex: 1, animation: "wa-pop .4s ease-out" }}>
+              <div style={{ position: "absolute", inset: -12, border: "3px solid #ffe08a", borderRadius: 10, boxShadow: "0 0 20px rgba(255,224,138,.4)" }} />
+              <img src={AVATARS[avatar]} alt="" style={{ width: 84, display: "block", animation: "wa-bob 1s steps(2) infinite", ...pixelImg }} />
+            </div>
+            <p style={{ color: "#8a80a0", fontSize: 12, marginTop: 20, zIndex: 1 }}>입장할 아바타를 골라주세요</p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12, zIndex: 1, justifyContent: "center", maxWidth: 300 }}>
+              {AVATARS.map((src, i) => {
+                const locked = !!LOCKED[i];
+                const sel = i === avatar;
+                return (
+                  <div key={i} onClick={() => pickAvatar(i)} style={{ position: "relative", cursor: locked ? "not-allowed" : "pointer", width: 48, height: 54, borderRadius: 8, background: sel ? "#3a2f14" : "#241c40", border: `2px solid ${sel ? "#ffe08a" : "#3a2f5e"}`, display: "flex", alignItems: "flex-end", justifyContent: "center", overflow: "hidden", opacity: locked ? 0.45 : 1 }}>
+                    <img src={src} alt="" style={{ width: 38, ...pixelImg }} />
+                    {locked && (
+                      <div style={{ position: "absolute", inset: 0, background: "rgba(13,10,22,.55)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: KOR, fontSize: 10, color: "#ffd0e0" }}>{LOCKED[i]}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <p style={{ color: "#6a6088", fontSize: 11, marginTop: 10, zIndex: 1, textAlign: "center" }}>신랑·신부 아바타는 선택할 수 없어요</p>
+            <div onClick={startGame} style={{ ...primaryBtn, marginTop: "auto", zIndex: 1 }}>▶ START</div>
+          </div>
+        )}
+
+        {/* ===== GUESTBOOK MODAL ===== */}
+        {modal === "guestbook" && (
+          <div onClick={() => setModal("none")} style={{ position: "absolute", inset: 0, zIndex: 60, background: "rgba(13,10,22,.72)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+            <div onClick={stop} style={{ width: "100%", maxHeight: "88%", background: "#17122a", borderRadius: "22px 22px 0 0", borderTop: "3px solid #3a2f5e", display: "flex", flexDirection: "column", animation: "wa-fadeup .3s ease-out" }}>
+              <div style={{ padding: "16px 16px 10px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ color: "#d8d0ea", fontSize: 15 }}>방명록 <span style={{ color: "#ffe08a" }}>✎</span></span>
+                <span onClick={() => setModal("none")} style={{ cursor: "pointer", color: "#8a80a0", fontSize: 18 }}>✕</span>
+              </div>
+              <div style={{ flex: 1, overflowY: "auto", padding: "4px 16px 10px", display: "flex", flexDirection: "column", gap: 10, minHeight: 180 }}>
+                {entries.length === 0 && (
+                  <p style={{ color: "#6a6088", fontSize: 12, textAlign: "center", marginTop: 40 }}>아직 축하 메시지가 없어요.<br />첫 메시지를 남겨보세요 ♥</p>
+                )}
+                {entries.map((e) => (
+                  <div key={e.id} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    <div style={{ width: 34, height: 40, borderRadius: 6, background: "#241c40", border: "2px solid #3a2f5e", display: "flex", alignItems: "flex-end", justifyContent: "center", overflow: "hidden", flex: "0 0 auto" }}><img src={e.src} alt="" style={{ width: 28, ...pixelImg }} /></div>
+                    <div style={{ flex: 1, background: "#221a3a", border: "2px solid #3a2f5e", borderRadius: 8, padding: "7px 9px" }}>
+                      <div style={{ color: "#ffe08a", fontSize: 11, marginBottom: 3 }}>{e.name}</div>
+                      <div style={{ color: "#d8d0ea", fontSize: 12, lineHeight: 1.55 }}>{e.msg}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ padding: "12px 16px calc(16px + env(safe-area-inset-bottom))", borderTop: "2px solid #2a2246", background: "#150f26", display: "flex", flexDirection: "column", gap: 8 }}>
+                {player ? (
+                  <>
+                    <textarea ref={msgRef} placeholder="신랑신부에게 축하 메시지를 남겨주세요…" rows={2} style={{ width: "100%", background: "#221a3a", border: "2px solid #3a2f5e", borderRadius: 8, padding: 10, color: "#fff", fontSize: 13, resize: "none", outline: "none", fontFamily: KOR }} />
+                    <div onClick={submitEntry} style={{ cursor: "pointer", background: "#ffe08a", border: "3px solid #d9b84a", borderRadius: 8, padding: 12, textAlign: "center", fontFamily: PIXEL, fontSize: 10, color: "#3a2a12", boxShadow: "0 4px 0 #c9a63a", opacity: submitting ? 0.6 : 1 }}>{submitting ? "남기는 중…" : "▶ 남기기"}</div>
+                  </>
+                ) : (
+                  <div onClick={() => navigate("/login")} style={{ cursor: "pointer", background: "#6b5cff", border: "3px solid #4a3ecc", borderRadius: 8, padding: 12, textAlign: "center", fontFamily: PIXEL, fontSize: 10, color: "#fff", boxShadow: "0 4px 0 #3a2fb0" }}>▶ 로그인하고 남기기</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===== GALLERY MODAL ===== */}
+        {modal === "gallery" && (
+          <div style={{ position: "absolute", inset: 0, zIndex: 60, background: "rgba(13,10,22,.86)", display: "flex", flexDirection: "column", padding: "20px 16px", animation: "wa-fadeup .3s ease-out" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <span style={{ color: "#d8d0ea", fontSize: 15 }}>우리의 순간 <span style={{ color: "#ffe08a" }}>♥</span></span>
+              <span onClick={() => setModal("none")} style={{ cursor: "pointer", color: "#8a80a0", fontSize: 20 }}>✕</span>
+            </div>
+            <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
+              {gallery.length === 0 ? (
+                <p style={{ color: "#6a6088", fontSize: 13, textAlign: "center", marginTop: 60 }}>사진이 아직 등록되지 않았어요.</p>
+              ) : (
+                <>
+                  <div style={{ position: "relative", height: 190, flex: "0 0 auto", border: "3px solid #3a2f5e", borderRadius: 12, overflow: "hidden" }}>
+                    <img src={gallery[0].url} alt={gallery[0].caption ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    {gallery.slice(1, 9).map((p, i) => (
+                      <div key={i} style={{ position: "relative", height: 130, border: "3px solid #3a2f5e", borderRadius: 12, overflow: "hidden" }}>
+                        <img src={p.url} alt={p.caption ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ===== REWARDS LIST MODAL ===== */}
+        {modal === "rewards" && (
+          <div style={{ position: "absolute", inset: 0, zIndex: 60, background: "rgba(13,10,22,.82)", display: "flex", flexDirection: "column", padding: "20px 16px", animation: "wa-fadeup .3s ease-out" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <span style={{ color: "#d8d0ea", fontSize: 15 }}>보상함 <span style={{ color: "#8fbf6e" }}>★</span></span>
+              <span onClick={() => setModal("none")} style={{ cursor: "pointer", color: "#8a80a0", fontSize: 20 }}>✕</span>
+            </div>
+            <p style={{ color: "#8a80a0", fontSize: 12, marginBottom: 14 }}>하트를 모으면 하나씩 열려요 · 지금 ♥{collectedCount}/{HEARTS.length}</p>
+            <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
+              {REWARDS.map((r) => {
+                const unlocked = collectedCount >= r.at;
+                return (
+                  <div key={r.at} onClick={() => { if (unlocked) { setReward(r); setModal("reward"); } }} style={{ cursor: unlocked ? "pointer" : "default", display: "flex", gap: 12, alignItems: "center", background: unlocked ? "#221a3a" : "#161227", border: `2px solid ${unlocked ? "#6b5cff" : "#2a2246"}`, borderRadius: 12, padding: 13, opacity: unlocked ? 1 : 0.55 }}>
+                    <div style={{ width: 48, height: 48, flex: "0 0 auto", borderRadius: 10, background: r.iconBg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: r.iconColor }}>{r.icon}</div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontFamily: PIXEL, fontSize: 8, color: "#8a80a0", marginBottom: 5 }}>{r.kicker}</div>
+                      <div style={{ color: "#f4ecd8", fontSize: 14 }}>{r.title}</div>
+                      <div style={{ color: unlocked ? "#8fbf6e" : "#8a80a0", fontSize: 11, marginTop: 3 }}>{unlocked ? "해금됨 · 눌러서 보기" : `♥ ${r.at}개 모으면 해금`}</div>
+                    </div>
+                    <span style={{ color: "#6a6088", fontSize: 16 }}>{unlocked ? "›" : ""}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ===== REWARD DETAIL MODAL ===== */}
+        {modal === "reward" && reward && (
+          <div onClick={() => setModal("none")} style={{ position: "absolute", inset: 0, zIndex: 70, background: "rgba(13,10,22,.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 22 }}>
+            <div onClick={stop} style={{ width: "100%", maxWidth: 344, maxHeight: "90%", overflowY: "auto", background: "#1a1430", border: "3px solid #ffe08a", borderRadius: 18, padding: "24px 20px", textAlign: "center", animation: "wa-pop .4s ease-out", boxShadow: "0 0 40px rgba(255,224,138,.35)" }}>
+              <div style={{ fontFamily: PIXEL, fontSize: 8, color: "#8a80a0" }}>{reward.kicker}</div>
+              <div style={{ fontFamily: PIXEL, fontSize: 12, color: "#ffe08a", lineHeight: 1.7, marginTop: 10 }}>{reward.title}</div>
+
+              {reward.type === "story" && (
+                <div style={{ marginTop: 16, background: "#17122a", border: "2px solid #3a2f5e", borderRadius: 12, padding: 16, textAlign: "left" }}>
+                  <div style={{ color: "#ff9ec0", fontSize: 12, marginBottom: 8 }}>두 사람 이야기 ♥</div>
+                  <p style={{ color: "#d8d0ea", fontSize: 13, lineHeight: 1.7 }}>2019년 봄, 같은 회사 동료로 처음 만난 주용과 혜원. 티격태격하던 사이가 어느새 서로에게 가장 편한 사람이 되었고, 8년의 계절을 함께 지나 이제 부부가 됩니다.</p>
+                  <div style={{ color: "#6a6088", fontSize: 11, marginTop: 10 }}>※ 실제 스토리로 자유롭게 교체하세요</div>
+                </div>
+              )}
+
+              {reward.type === "photo" && (
+                <>
+                  <p style={{ color: "#c8bfe0", fontSize: 13, marginTop: 12, lineHeight: 1.6 }}>숨겨둔 사진이 열렸어요!</p>
+                  <div style={{ position: "relative", height: 210, border: "3px solid #6b5cff", borderRadius: 12, overflow: "hidden", marginTop: 12, background: "#17122a" }}>
+                    {hiddenPhoto ? (
+                      <img src={hiddenPhoto} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "#6a6088", fontSize: 12 }}>숨은 사진을 준비 중이에요</div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {reward.type === "card" && (
+                <>
+                  <div style={{ marginTop: 16, background: "linear-gradient(#20183a,#17122a)", border: "2px solid #ffe08a", borderRadius: 14, padding: "20px 16px" }}>
+                    <div style={{ fontSize: 26, color: "#ff5c8a" }}>♥</div>
+                    <p style={{ color: "#f4ecd8", fontSize: 14, lineHeight: 1.7, marginTop: 8 }}>와주셔서 진심으로 감사합니다.<br />두 사람, 서로 아끼며<br />예쁘게 잘 살겠습니다!</p>
+                    <div style={{ color: "#ffe08a", fontSize: 13, marginTop: 12 }}>— {groom.slice(1) || groom} · {bride.slice(1) || bride} 드림</div>
+                  </div>
+                  <p style={{ color: "#8fbf6e", fontSize: 11, marginTop: 12 }}>✦ 모든 하트 수집 완료 · 고마워요!</p>
+                </>
+              )}
+
+              <div onClick={() => setModal("none")} style={{ cursor: "pointer", marginTop: 18, background: "#6b5cff", border: "3px solid #4a3ecc", borderRadius: 10, padding: 13, fontFamily: PIXEL, fontSize: 11, color: "#fff", boxShadow: "0 4px 0 #3a2fb0" }}>▶ 계속하기</div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
-/* ------------------------------- helpers --------------------------------- */
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function emoji(
-  ctx: CanvasRenderingContext2D,
-  ch: string,
-  x: number,
-  y: number,
-  size: number,
-) {
-  ctx.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(ch, x, y);
+// y축 이동 헬퍼 (step에서 사용)
+function pyStep(pxY: number, dy: number, d: number): number {
+  return pxY + (dy / d) * SP;
 }

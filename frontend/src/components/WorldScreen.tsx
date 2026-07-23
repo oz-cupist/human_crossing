@@ -1,72 +1,17 @@
 import styled from "styled-components";
-import { useNavigate } from "react-router-dom";
 import { GatherWorldScreen } from "./GatherWorldScreen";
-import { useGame } from "../contexts/useGame";
 
+// 웨딩홀 픽셀 아케이드는 자체 HUD/화면 전환을 가지므로 풀블리드로 렌더한다.
+// (청첩장으로 나가기 · 로그인 진입은 게임 내부에서 처리)
 const Shell = styled.div`
   width: 100%;
-  height: 100%;
-  position: relative;
-  overflow-y: auto;
-  overflow-x: hidden;
-  font-family: "Cafe24Ssurround", sans-serif;
-`;
-
-const TopBar = styled.div`
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 20;
-  display: inline-flex;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(18px);
-  box-shadow: 0 16px 40px rgba(39, 63, 54, 0.16);
-
-  @media (max-width: 640px) {
-    top: 14px;
-    right: 14px;
-    left: 14px;
-    justify-content: center;
-  }
-`;
-
-const PillButton = styled.button<{ $primary?: boolean }>`
-  border: none;
-  border-radius: 999px;
-  padding: 10px 16px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  font-family: inherit;
-  color: ${({ $primary }) => ($primary ? "#ffffff" : "#35624f")};
-  background: ${({ $primary }) =>
-    $primary ? "linear-gradient(135deg, #c98e57, #a26a3a)" : "transparent"};
-  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
-
-  &:hover {
-    transform: translateY(-1px);
-  }
+  height: 100dvh;
+  overflow: hidden;
 `;
 
 export function WorldScreen() {
-  const navigate = useNavigate();
-  const { logout } = useGame();
-
-  const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
-  };
-
   return (
     <Shell>
-      <TopBar>
-        <PillButton type="button" onClick={() => navigate("/")}>청첩장</PillButton>
-        <PillButton type="button" $primary>웨딩홀</PillButton>
-        <PillButton type="button" onClick={handleLogout}>로그아웃</PillButton>
-      </TopBar>
       <GatherWorldScreen />
     </Shell>
   );
