@@ -15,7 +15,6 @@ import hamsterUrl from "../assets/characters/hamster_walking.glb?url";
 export const CHARACTER_MODELS = [puppyUrl, fawnUrl, omoknuneUrl, penguinUrl, redPandaUrl, tigerUrl, hamsterUrl];
 
 const MOVE_SPEED = 2.5;
-const ROTATION_SPEED = 8;
 
 const COUPLE_POSITION = { x: 0, z: -3.2 };
 const PROXIMITY_THRESHOLD = 2.5;
