@@ -379,7 +379,7 @@ export function InvitationScreen() {
               }
               imageUrl={wedding.heroImageUrl ?? "/animal_crossing_sky.png"}
             />
-            <NavLink to="/world">3D World</NavLink>
+            <NavLink to="/world">Wedding Hall</NavLink>
             {isGameStarted ? (
               <NavGhostButton type="button" onClick={logout}>
                 Logout

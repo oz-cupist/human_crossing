@@ -1,4 +1,5 @@
 import { useRef, useEffect } from "react";
+import * as THREE from "three";
 import { useGLTF, useAnimations } from "@react-three/drei";
 import brideDanceUrl from "../assets/characters/bride_dance.glb?url";
 import groomDanceUrl from "../assets/characters/groom_dance.glb?url";

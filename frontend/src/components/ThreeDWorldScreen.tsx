@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useThree, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame } from "@react-three/fiber";
 import { Html, OrbitControls, useGLTF, useProgress, Sky } from "@react-three/drei";
 import * as THREE from "three";
 import styled from "styled-components";
@@ -215,7 +215,6 @@ export function ThreeDWorldScreen() {
           maxDistance={30}
           maxPolarAngle={Math.PI / 2.2}
           enablePan={false}
-          enableKeys={false}
           target={[0, 1, 0]}
         />
       </Canvas>

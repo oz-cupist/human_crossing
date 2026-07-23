@@ -1,6 +1,6 @@
 import styled from "styled-components";
 import { useNavigate } from "react-router-dom";
-import { ThreeDWorldScreen } from "./ThreeDWorldScreen";
+import { GatherWorldScreen } from "./GatherWorldScreen";
 import { useGame } from "../contexts/useGame";
 
 const Shell = styled.div`
@@ -64,10 +64,10 @@ export function WorldScreen() {
     <Shell>
       <TopBar>
         <PillButton type="button" onClick={() => navigate("/")}>청첩장</PillButton>
-        <PillButton type="button" $primary>3D 월드</PillButton>
+        <PillButton type="button" $primary>웨딩홀</PillButton>
         <PillButton type="button" onClick={handleLogout}>로그아웃</PillButton>
       </TopBar>
-      <ThreeDWorldScreen />
+      <GatherWorldScreen />
     </Shell>
   );
 }
