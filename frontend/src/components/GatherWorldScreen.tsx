@@ -10,8 +10,10 @@ import { useNavigate } from "react-router-dom";
 import { createGlobalStyle } from "styled-components";
 import { useGame } from "../contexts/useGame";
 import { getGuestbook, createGuestbook } from "../api/guestbook";
+import { listGuestPhotos, uploadGuestPhoto, deleteGuestPhoto } from "../api/guestPhotos";
 import { getWedding } from "../api/wedding";
 import type { WeddingInfo } from "../types/wedding";
+import type { GuestPhoto } from "../types/guestPhoto";
 
 import groomUrl from "../assets/characters/pixel/char-groom.png";
 import brideUrl from "../assets/characters/pixel/char-bride.png";
@@ -196,6 +198,12 @@ export function GatherWorldScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
+  // 갤러리(우리의 순간 / 하객 사진 업로드)
+  const [galleryTab, setGalleryTab] = useState<"ours" | "guests">("ours");
+  const [guestPhotos, setGuestPhotos] = useState<GuestPhoto[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadErr, setUploadErr] = useState<string | null>(null);
+
   // ----- 연속 상태(ref) -----
   const posRef = useRef({ x: 50, y: 84 });
   const targetRef = useRef({ x: 50, y: 84 });
@@ -209,6 +217,7 @@ export function GatherWorldScreen() {
   const nameTagRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const msgRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const rafRef = useRef(0);
 
   // step 루프가 읽는 미러 refs
@@ -290,10 +299,37 @@ export function GatherWorldScreen() {
       .catch(() => { /* 네트워크 실패 시 빈 목록 유지 */ });
   }, []);
 
+  const loadGuestPhotos = useCallback(() => {
+    listGuestPhotos().then(setGuestPhotos).catch(() => { /* ignore */ });
+  }, []);
+
   useEffect(() => {
     loadEntries();
+    loadGuestPhotos();
     getWedding().then(setWedding).catch(() => { /* ignore */ });
-  }, [loadEntries]);
+  }, [loadEntries, loadGuestPhotos]);
+
+  const onPickFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { setUploadErr("이미지 파일만 올릴 수 있어요"); return; }
+    if (file.size > 10 * 1024 * 1024) { setUploadErr("10MB 이하 사진만 올릴 수 있어요"); return; }
+    setUploadErr(null);
+    setUploading(true);
+    try {
+      await uploadGuestPhoto(file);
+      loadGuestPhotos();
+    } catch (err) {
+      setUploadErr(err instanceof Error ? err.message : "업로드에 실패했어요");
+    } finally {
+      setUploading(false);
+    }
+  }, [loadGuestPhotos]);
+
+  const onDeletePhoto = useCallback(async (id: string) => {
+    try { await deleteGuestPhoto(id); loadGuestPhotos(); } catch { /* ignore */ }
+  }, [loadGuestPhotos]);
 
   // ----- rAF 루프 -----
   useEffect(() => {
@@ -666,28 +702,69 @@ export function GatherWorldScreen() {
           </div>
         )}
 
-        {/* ===== GALLERY MODAL ===== */}
+        {/* ===== GALLERY MODAL (우리의 순간 / 하객 사진) ===== */}
         {modal === "gallery" && (
           <div style={{ position: "absolute", inset: 0, zIndex: 60, background: "rgba(13,10,22,.86)", display: "flex", flexDirection: "column", padding: "20px 16px", animation: "wa-fadeup .3s ease-out" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ color: "#d8d0ea", fontSize: 15 }}>우리의 순간 <span style={{ color: "#ffe08a" }}>♥</span></span>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, gap: 8 }}>
+              <div style={{ display: "flex", gap: 8 }}>
+                {([["ours", "우리의 순간 ♥"], ["guests", "하객 사진 ✎"]] as const).map(([t, label]) => (
+                  <div key={t} onClick={() => setGalleryTab(t)} style={{ cursor: "pointer", fontSize: 13, padding: "6px 12px", borderRadius: 8, background: galleryTab === t ? "#221a3a" : "transparent", border: `2px solid ${galleryTab === t ? "#6b5cff" : "#2a2246"}`, color: galleryTab === t ? "#f4ecd8" : "#8a80a0", whiteSpace: "nowrap" }}>{label}</div>
+                ))}
+              </div>
               <span onClick={() => setModal("none")} style={{ cursor: "pointer", color: "#8a80a0", fontSize: 20 }}>✕</span>
             </div>
+
             <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
-              {gallery.length === 0 ? (
-                <p style={{ color: "#6a6088", fontSize: 13, textAlign: "center", marginTop: 60 }}>사진이 아직 등록되지 않았어요.</p>
+              {galleryTab === "ours" ? (
+                gallery.length === 0 ? (
+                  <p style={{ color: "#6a6088", fontSize: 13, textAlign: "center", marginTop: 60 }}>사진이 아직 등록되지 않았어요.</p>
+                ) : (
+                  <>
+                    <div style={{ position: "relative", height: 190, flex: "0 0 auto", border: "3px solid #3a2f5e", borderRadius: 12, overflow: "hidden" }}>
+                      <img src={gallery[0].url} alt={gallery[0].caption ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                      {gallery.slice(1, 9).map((p, i) => (
+                        <div key={i} style={{ position: "relative", height: 130, border: "3px solid #3a2f5e", borderRadius: 12, overflow: "hidden" }}>
+                          <img src={p.url} alt={p.caption ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )
               ) : (
                 <>
-                  <div style={{ position: "relative", height: 190, flex: "0 0 auto", border: "3px solid #3a2f5e", borderRadius: 12, overflow: "hidden" }}>
-                    <img src={gallery[0].url} alt={gallery[0].caption ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                    {gallery.slice(1, 9).map((p, i) => (
-                      <div key={i} style={{ position: "relative", height: 130, border: "3px solid #3a2f5e", borderRadius: 12, overflow: "hidden" }}>
-                        <img src={p.url} alt={p.caption ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      </div>
-                    ))}
-                  </div>
+                  {/* 업로드 도크 */}
+                  {player ? (
+                    <div onClick={() => { if (!uploading) fileInputRef.current?.click(); }} style={{ cursor: uploading ? "default" : "pointer", border: "2px dashed #6b5cff", borderRadius: 10, padding: 14, textAlign: "center", color: "#c9beff", fontSize: 13, background: "#1a1430", opacity: uploading ? 0.6 : 1 }}>
+                      {uploading ? "사진 올리는 중…" : "＋ 내 사진 올리기"}
+                    </div>
+                  ) : (
+                    <div onClick={() => navigate("/login")} style={{ cursor: "pointer", background: "#6b5cff", border: "3px solid #4a3ecc", borderRadius: 10, padding: 12, textAlign: "center", fontFamily: PIXEL, fontSize: 10, color: "#fff", boxShadow: "0 4px 0 #3a2fb0" }}>▶ 로그인하고 사진 올리기</div>
+                  )}
+                  <input ref={fileInputRef} type="file" accept="image/*" onChange={onPickFile} style={{ display: "none" }} />
+                  {uploadErr && <p style={{ color: "#ff9ec0", fontSize: 11, textAlign: "center", margin: 0 }}>{uploadErr}</p>}
+
+                  {guestPhotos.length === 0 ? (
+                    <p style={{ color: "#6a6088", fontSize: 13, textAlign: "center", marginTop: 40 }}>아직 하객 사진이 없어요.<br />첫 사진을 올려보세요 📸</p>
+                  ) : (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                      {guestPhotos.map((p) => (
+                        <div key={p.id} style={{ position: "relative", border: "3px solid #3a2f5e", borderRadius: 12, overflow: "hidden", background: "#17122a" }}>
+                          <div style={{ height: 120, overflow: "hidden" }}>
+                            <img src={p.url} alt={p.caption ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          </div>
+                          <div style={{ padding: "6px 8px" }}>
+                            <div style={{ color: "#ffe08a", fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.uploaderNickname}</div>
+                            {p.caption && <div style={{ color: "#d8d0ea", fontSize: 11, lineHeight: 1.4, marginTop: 2 }}>{p.caption}</div>}
+                          </div>
+                          {player?.id === p.uploaderId && (
+                            <div onClick={() => onDeletePhoto(p.id)} style={{ position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: "50%", background: "rgba(13,10,22,.8)", color: "#ffd0e0", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>✕</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
             </div>
