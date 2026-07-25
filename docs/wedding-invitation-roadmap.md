@@ -20,7 +20,8 @@
 - **Our Story 캐러셀** (`CoupleCarousel`)
 - **공유** (`ShareButton`) — 카카오 → Web Share → 클립보드 폴백 + OG 메타
 - **웨딩홀 아케이드** (`/world`, `GatherWorldScreen`) — 게더타운 스타일 픽셀 미니게임
-  (인트로→닉네임→아바타→플레이, 탭 이동·카메라 스크롤, 하트 8개 수집 → 보상 3종, 방명록/갤러리)
+  (인트로→닉네임→아바타→플레이, 탭 이동·카메라 스크롤, 근접 상호작용 오브젝트:
+  신랑신부 랜덤 대화·방명록·포토존(갤러리+하객사진)·마음 전하실 곳(계좌)·오시는 길)
 
 **백엔드**: NestJS `wedding` / `guestbook` / `guest-photos` 모듈, Prisma 모델
 (`Wedding`, `Venue`, `WeddingPhoto`, `WeddingAccount`, `GuestPhoto`), KeystoneJS 어드민.
