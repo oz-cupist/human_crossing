@@ -42,6 +42,25 @@ const H = 1480;
 const SP = 7;
 const KEY = "kjw-lhw-game-v2";
 const DESK = { x: 16, y: 90 };
+// 신랑신부(무대) 위치 — 근처에서 대화 가능
+const COUPLE = { x: 50, y: 5 };
+
+// 신랑신부 랜덤 대화 대사 (자유롭게 교체/추가하세요)
+interface Line { who: "groom" | "bride"; text: string }
+const DIALOGUES: Line[] = [
+  { who: "groom", text: "와주셔서 정말 고마워요! 오늘 하루 즐겁게 놀다 가세요 😊" },
+  { who: "bride", text: "하트 많이 모으면 좋은 선물이 있대요. 힌트! 🎁" },
+  { who: "groom", text: "저희 8년 연애 끝에 드디어 결혼합니다. 믿기지가 않네요!" },
+  { who: "bride", text: "방명록에 한마디 남겨주시면 두고두고 볼게요 ✎" },
+  { who: "groom", text: "가든홀 구석구석 예쁜 곳 많아요. 사진 많이 찍어주세요 📸" },
+  { who: "bride", text: "오늘 제 드레스 어때요? 한 달을 골랐답니다 👰" },
+  { who: "groom", text: "긴장돼서 아침부터 아무것도 못 먹었어요… 응원해주세요!" },
+  { who: "bride", text: "우리 신랑, 사실 엄청 다정한 사람이에요 ♥" },
+  { who: "groom", text: "하객분들 덕분에 이 날이 더 특별해졌어요. 진심으로 감사합니다." },
+  { who: "bride", text: "이따 부케 던질 때 잘 받아주실 분~? 🌸" },
+  { who: "groom", text: "행복하게 잘 살겠습니다. 오래오래 지켜봐 주세요!" },
+  { who: "bride", text: "맛있는 것도 많이 드시고, 천천히 즐기다 가세요 🍽️" },
+];
 
 const HEARTS = [
   { id: "h1", x: 30, y: 16 },
@@ -114,7 +133,7 @@ const avatarForId = (id: string): string => {
 };
 
 type Screen = "intro" | "name" | "select" | "play";
-type Modal = "none" | "guestbook" | "gallery" | "rewards" | "reward";
+type Modal = "none" | "guestbook" | "gallery" | "rewards" | "reward" | "talk";
 
 /* ------------------------------ global css ------------------------------- */
 
@@ -191,6 +210,8 @@ export function GatherWorldScreen() {
   const [collected, setCollected] = useState<Record<string, boolean>>({});
   const [shownRewards, setShownRewards] = useState<Record<number, boolean>>({});
   const [nearDesk, setNearDesk] = useState(false);
+  const [nearCouple, setNearCouple] = useState(false);
+  const [dialogue, setDialogue] = useState<Line | null>(null);
   const [hasMoved, setHasMoved] = useState(false);
 
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -225,11 +246,13 @@ export function GatherWorldScreen() {
   const modalRef = useRef(modal);
   const collectedRef = useRef(collected);
   const nearDeskRef = useRef(nearDesk);
+  const nearCoupleRef = useRef(nearCouple);
   const shownRewardsRef = useRef(shownRewards);
   useEffect(() => { screenRef.current = screen; }, [screen]);
   useEffect(() => { modalRef.current = modal; }, [modal]);
   useEffect(() => { collectedRef.current = collected; }, [collected]);
   useEffect(() => { nearDeskRef.current = nearDesk; }, [nearDesk]);
+  useEffect(() => { nearCoupleRef.current = nearCouple; }, [nearCouple]);
   useEffect(() => { shownRewardsRef.current = shownRewards; }, [shownRewards]);
 
   const collectedCount = Object.keys(collected).filter((k) => collected[k]).length;
@@ -398,6 +421,10 @@ export function GatherWorldScreen() {
         const nd = Math.hypot(npx - (DESK.x / 100) * W, npy - (DESK.y / 100) * H) < 90;
         if (nd !== nearDeskRef.current) { nearDeskRef.current = nd; setNearDesk(nd); }
 
+        // 신랑신부 근접
+        const ncp = Math.hypot(npx - (COUPLE.x / 100) * W, npy - (COUPLE.y / 100) * H) < 110;
+        if (ncp !== nearCoupleRef.current) { nearCoupleRef.current = ncp; setNearCouple(ncp); }
+
         updateTransforms();
       }
       rafRef.current = requestAnimationFrame(step);
@@ -458,6 +485,20 @@ export function GatherWorldScreen() {
   }, [player, navigate, loadEntries]);
 
   const stop = useCallback((e: React.MouseEvent) => e.stopPropagation(), []);
+
+  const talkToCouple = useCallback(() => {
+    setDialogue((prev) => {
+      if (DIALOGUES.length <= 1) return DIALOGUES[0] ?? null;
+      let next = DIALOGUES[Math.floor(Math.random() * DIALOGUES.length)];
+      // 직전과 같은 대사면 한 번 더 뽑아 반복을 줄임
+      if (prev && next.text === prev.text) {
+        next = DIALOGUES[(DIALOGUES.indexOf(next) + 1) % DIALOGUES.length];
+      }
+      return next;
+    });
+    setModal("talk");
+    modalRef.current = "talk";
+  }, []);
 
   // ----- 파생 표시값 -----
   const groom = wedding?.groomName || "김주용";
@@ -589,6 +630,11 @@ export function GatherWorldScreen() {
         {/* desk action button */}
         {playing && nearDesk && modal === "none" && (
           <div onClick={(e) => { stop(e); setModal("guestbook"); }} style={{ position: "absolute", left: "50%", bottom: 32, transform: "translateX(-50%)", zIndex: 30, cursor: "pointer", background: "#ffe08a", border: "3px solid #d9b84a", color: "#3a2a12", fontFamily: PIXEL, fontSize: 11, padding: "13px 18px", borderRadius: 10, boxShadow: "0 5px 0 #c9a63a", animation: "wa-pop .3s ease-out" }}>✎ 방명록 남기기</div>
+        )}
+
+        {/* 신랑신부 대화 버튼 */}
+        {playing && nearCouple && !nearDesk && modal === "none" && (
+          <div onClick={(e) => { stop(e); talkToCouple(); }} style={{ position: "absolute", left: "50%", bottom: 32, transform: "translateX(-50%)", zIndex: 30, cursor: "pointer", background: "#ff7fae", border: "3px solid #d9527f", color: "#fff", fontFamily: PIXEL, fontSize: 11, padding: "13px 18px", borderRadius: 10, boxShadow: "0 5px 0 #c14b73", animation: "wa-pop .3s ease-out" }}>💬 신랑신부와 대화</div>
         )}
 
         {/* move hint */}
@@ -838,6 +884,27 @@ export function GatherWorldScreen() {
               )}
 
               <div onClick={() => setModal("none")} style={{ cursor: "pointer", marginTop: 18, background: "#6b5cff", border: "3px solid #4a3ecc", borderRadius: 10, padding: 13, fontFamily: PIXEL, fontSize: 11, color: "#fff", boxShadow: "0 4px 0 #3a2fb0" }}>▶ 계속하기</div>
+            </div>
+          </div>
+        )}
+
+        {/* ===== 신랑신부 대화 모달 ===== */}
+        {modal === "talk" && dialogue && (
+          <div onClick={() => setModal("none")} style={{ position: "absolute", inset: 0, zIndex: 70, background: "rgba(13,10,22,.82)", display: "flex", alignItems: "flex-end", justifyContent: "center", padding: "0 0 34px" }}>
+            <div onClick={stop} style={{ width: "100%", maxWidth: 400, margin: "0 16px", background: "#17122a", border: "3px solid #ff7fae", borderRadius: 18, padding: "18px 18px 20px", animation: "wa-fadeup .3s ease-out", boxShadow: "0 0 30px rgba(255,127,174,.3)" }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                <div style={{ width: 46, height: 54, flex: "0 0 auto", borderRadius: 10, background: "#241c40", border: "2px solid #3a2f5e", display: "flex", alignItems: "flex-end", justifyContent: "center", overflow: "hidden" }}>
+                  <img src={dialogue.who === "groom" ? groomUrl : brideUrl} alt="" style={{ width: 38, ...pixelImg }} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ color: "#ff9ec0", fontSize: 12, marginBottom: 6 }}>{dialogue.who === "groom" ? groom : bride} <span style={{ color: "#8a80a0", fontSize: 11 }}>{dialogue.who === "groom" ? "신랑" : "신부"}</span></div>
+                  <div style={{ color: "#f4ecd8", fontSize: 14, lineHeight: 1.65 }}>{dialogue.text}</div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+                <div onClick={talkToCouple} style={{ flex: 1, cursor: "pointer", background: "#221a3a", border: "2px solid #6b5cff", borderRadius: 10, padding: 12, textAlign: "center", color: "#c9beff", fontSize: 13 }}>다른 이야기 듣기 ↻</div>
+                <div onClick={() => setModal("none")} style={{ cursor: "pointer", background: "#ff7fae", border: "3px solid #d9527f", borderRadius: 10, padding: "12px 18px", textAlign: "center", fontFamily: PIXEL, fontSize: 10, color: "#fff", boxShadow: "0 4px 0 #c14b73" }}>닫기</div>
+              </div>
             </div>
           </div>
         )}
